@@ -431,3 +431,14 @@ at this commit for the confirmatory run on fresh seeds 31–60 (seeds 1–30 wer
 - Moon vs no moon on fresh seeds: moon higher in 14, lower in 12 (p ≈ 0.85). **The moon's effect on kinds
   did not replicate.** It does still change where life is born (45% of births on tidal flats vs 0%).
   E3's diversity claim stays open; the rules were not tuned further to chase it.
+
+## E4 silhouettes regenerated under the frozen rules (2026-11-15)
+
+`sim-cli silhouettes` (seed 1, 64×32): 30 creatures, 10 from each of 3 lineages, shuffled. Output in
+`runs/silhouettes/` (`sheet.html` for raters, `answer-key.txt` for the author only).
+
+- At 300 generations the lineages split only 62 generations in, and two of the three looked alike (two
+  lobes plus a small part, differing mostly in angle). Default raised to 1,000 generations: the split is
+  145 generations in and the three lineages show three different body plans (author's non-blind check:
+  one upright form on a wide base, one clover of three lobes, one more varied horizontal form).
+- This is not E4 evidence. E4 needs 5 stranger raters grouping the sheet blind.
