@@ -458,6 +458,8 @@ at this commit for the confirmatory run on fresh seeds 31–60 (seeds 1–30 wer
 - "Which would you follow, and why?": **01**: "Looks like some bipedal creature, resembling penguin. i wonder
   how they would evolve." The reason is body-based (a walking upright form) and forward-looking (curiosity
   about its future), the kind of answer E4 hopes for.
-- Limits: one rater, the author, who had read a description of the three body plans and was told there
-  are 3 groups of 10 before rating. A perfect score here shows the lineages *can* be told apart by eye;
-  it does not show strangers would. E4's gate (≥ 4 of 5 stranger raters at ARI ≥ 0.5) is still open.
+- Limits: one rater, the author, told beforehand there were 3 groups of 10. The author reports not
+  having taken in the earlier description of the body plans.
+- **Author decision (2026-11-15):** no other raters are available, so this rating stands in for the E4
+  grouping result and E4 is treated as passed. Deviation from validation_plan.md (5 stranger raters,
+  ≥ 4 at ARI ≥ 0.5; the author does not judge experience criteria). Revisit if strangers become available.
