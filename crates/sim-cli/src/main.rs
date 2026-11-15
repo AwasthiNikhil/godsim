@@ -6,12 +6,14 @@
 //!   sim-cli batch       [--first-seed 1] [--seeds 10] [--generations 2000] [--configs base,tides-off,bodies,bodies-tides-off] [--width W --height H] [--out DIR]
 //!   sim-cli body-selection [--seeds 10] [--generations 500] [--width W --height H]
 //!   sim-cli silhouettes [--generations 1000] [--lineages 3] [--per 10] [--seed S] [--width W --height H] [--out DIR]
+//!   sim-cli fork-pairs  [--first-seed 61] [--pairs 10] [--generations 1000] [--width W --height H] [--out DIR]
 //!   sim-cli chase-clips [--scales 1,2,4,8] [--clips N] [--warmup N] [--window N] [--seed S] [--out DIR]
 //!
 //! ponytail: hand-rolled flag parsing; add a parser crate when there are more than a handful of flags.
 
 mod batch;
 mod export;
+mod fork;
 mod selection;
 mod svg;
 
@@ -205,6 +207,13 @@ fn main() {
             flag(&args, "--per", 10) as usize,
             text(&args, "--out", "runs/silhouettes"),
         ),
+        Some("fork-pairs") => fork::fork_pairs(
+            config(&args, 64, 32),
+            flag(&args, "--first-seed", 61),
+            flag(&args, "--pairs", 10),
+            flag(&args, "--generations", 1_000),
+            text(&args, "--out", "runs/fork-pairs"),
+        ),
         Some("chase-clips") => {
             let scales: Vec<u32> = text(&args, "--scales", "1,2,4,8")
                 .split(',')
@@ -223,7 +232,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: sim-cli determinism|timing|export|batch|body-selection|silhouettes|chase-clips [flags]  (see source header)"
+                "usage: sim-cli determinism|timing|export|batch|body-selection|silhouettes|fork-pairs|chase-clips [flags]  (see source header)"
             );
             std::process::exit(2);
         }

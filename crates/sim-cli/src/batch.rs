@@ -161,11 +161,17 @@ pub struct Kind {
     pub share_pct: f64,
     pub key: Vec<usize>,
     pub mean: Vec<f64>,
+    /// Index (into the creature slice) of one member.
+    pub example: usize,
 }
 
 /// Returns the cut points per trait and the kinds that hold at least MIN_SHARE_PCT of the population.
 pub fn kinds(cs: &[Creature]) -> (Vec<Vec<f64>>, Vec<Kind>) {
     kinds_by(cs, &KIND_TRAITS, kind_values)
+}
+
+pub fn body_kinds(cs: &[Creature]) -> Vec<Kind> {
+    kinds_by(cs, &BODY_KIND_TRAITS, body_kind_values).1
 }
 
 fn kinds_by(
@@ -179,14 +185,14 @@ fn kinds_by(
         .enumerate()
         .map(|(k, &(_, lo, hi))| cuts(&vals.iter().map(|v| v[k]).collect::<Vec<_>>(), lo, hi))
         .collect();
-    let mut groups: BTreeMap<Vec<usize>, (usize, Vec<f64>)> = BTreeMap::new();
-    for v in &vals {
+    let mut groups: BTreeMap<Vec<usize>, (usize, Vec<f64>, usize)> = BTreeMap::new();
+    for (i, v) in vals.iter().enumerate() {
         let key: Vec<usize> = (0..traits.len())
             .map(|k| cut[k].iter().filter(|&&c| v[k] >= c).count())
             .collect();
         let e = groups
             .entry(key)
-            .or_insert_with(|| (0, vec![0.0; traits.len()]));
+            .or_insert_with(|| (0, vec![0.0; traits.len()], i));
         e.0 += 1;
         for (s, x) in e.1.iter_mut().zip(v) {
             *s += x;
@@ -195,11 +201,12 @@ fn kinds_by(
     let n = cs.len().max(1) as f64;
     let mut out: Vec<Kind> = groups
         .into_iter()
-        .filter(|(_, (c, _))| *c as f64 * 100.0 / n >= MIN_SHARE_PCT as f64)
-        .map(|(key, (c, sum))| Kind {
+        .filter(|(_, (c, _, _))| *c as f64 * 100.0 / n >= MIN_SHARE_PCT as f64)
+        .map(|(key, (c, sum, example))| Kind {
             share_pct: c as f64 * 100.0 / n,
             key,
             mean: sum.into_iter().map(|x| x / c as f64).collect(),
+            example,
         })
         .collect();
     out.sort_by(|a, b| b.share_pct.total_cmp(&a.share_pct));
