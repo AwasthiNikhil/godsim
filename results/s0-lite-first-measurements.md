@@ -448,3 +448,16 @@ at this commit for the confirmatory run on fresh seeds 31–60 (seeds 1–30 wer
 - **Deviation (author decision, 2026-11-15):** no stranger raters are available, so the author rates the
   set. That result is tagged *formative*, not *gate*: validation_plan.md requires stranger judges for E4,
   and the author has already read a description of the three body plans above.
+
+### E4 grouping, author self-rating (2026-11-15) — *formative*
+
+| Rater | Groups used | Adjusted Rand index | Meets 0.5 bar |
+|---|---|---|---|
+| Author | 3 | 1.000 (all 30 placed in their true lineage) | yes |
+
+- "Which would you follow, and why?": **01**: "Looks like some bipedal creature, resembling penguin. i wonder
+  how they would evolve." The reason is body-based (a walking upright form) and forward-looking (curiosity
+  about its future), the kind of answer E4 hopes for.
+- Limits: one rater, the author, who had read a description of the three body plans and was told there
+  are 3 groups of 10 before rating. A perfect score here shows the lineages *can* be told apart by eye;
+  it does not show strangers would. E4's gate (≥ 4 of 5 stranger raters at ARI ≥ 0.5) is still open.
