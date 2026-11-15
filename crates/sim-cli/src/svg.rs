@@ -173,19 +173,29 @@ fn write_set(seed: u64, all: &[(u32, BodyTree)], dir: &str) {
         order.swap(i, j);
     }
     let mut key = String::from("file lineage parts   (do not show raters)\n");
-    let mut sheet = String::from(
-        "<!doctype html><meta charset=utf-8><title>Silhouettes</title><style>body{font:14px system-ui;margin:16px;background:#fff;color:#111}div{display:inline-block;margin:6px;text-align:center}</style>\n",
-    );
+    let mut cells = String::new();
+    let mut lineages = Vec::new();
     for (k, &i) in order.iter().enumerate() {
         let (lineage, tree) = &all[i];
         let name = format!("{:02}", k + 1);
         std::fs::write(format!("{dir}/{name}.svg"), render(tree)).expect("write svg");
         let _ = writeln!(key, "{name}.svg {:>7} {:>5}", lineage, tree.parts.len());
         let _ = writeln!(
-            sheet,
-            "<div><img src=\"{name}.svg\" width=160><br>{name}</div>"
+            cells,
+            "<button class=c data-i={k}><img src=\"{name}.svg\" alt=\"creature {name}\"><span>{name}</span><b></b></button>"
         );
+        lineages.push(lineage.to_string());
     }
+    // The key is in the page (hex-encoded so it is not readable at a glance); the score shows only
+    // after the rater finishes. ponytail: fine for self-rating; give strangers a copy without it.
+    let hidden: String = lineages
+        .join(",")
+        .bytes()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let sheet = SHEET
+        .replace("{{CELLS}}", &cells)
+        .replace("{{KEY}}", &hidden);
     std::fs::write(format!("{dir}/answer-key.txt"), key).expect("write key");
     std::fs::write(format!("{dir}/sheet.html"), sheet).expect("write sheet");
     println!(
@@ -193,3 +203,62 @@ fn write_set(seed: u64, all: &[(u32, BodyTree)], dir: &str) {
         all.len()
     );
 }
+
+/// Rating page: pick a group, click creatures to put them in it, then finish to see the adjusted
+/// Rand index against the true lineages (E4 pass per rater: ARI ≥ 0.5).
+const SHEET: &str = r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Creature grouping</title>
+<style>
+:root{--bg:#fff;--fg:#111;--mut:#666;--line:#ddd}
+body{font:15px/1.45 system-ui,sans-serif;margin:16px;background:var(--bg);color:var(--fg);max-width:1100px}
+h1{font-size:20px;margin:0 0 6px}p{margin:6px 0;color:#333}
+#bar{position:sticky;top:0;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line);z-index:1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.g{font:600 15px system-ui;padding:6px 12px;border-radius:6px;border:2px solid transparent;cursor:pointer;color:#fff}
+.g[aria-pressed=true]{border-color:#111;outline:2px solid #fff;outline-offset:-4px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.c{position:relative;background:#fff;border:3px solid var(--line);border-radius:8px;padding:4px;cursor:pointer}
+.c img{width:100%;display:block}.c span{position:absolute;left:6px;top:4px;font-size:12px;color:var(--mut)}
+.c b{position:absolute;right:6px;top:4px;font-size:16px;color:#fff;padding:0 6px;border-radius:4px}
+textarea{width:100%;min-height:70px;font:inherit}button.main{font:600 15px system-ui;padding:8px 16px;cursor:pointer}
+#out{white-space:pre-wrap;background:#f4f4f4;padding:10px;border-radius:6px;display:none}
+</style>
+<h1>Group these 30 creatures</h1>
+<p>Some of these creatures are related. Sort them into the groups you think they belong to, by shape alone. Use as many groups as you see (2 to 6).</p>
+<p>Pick a group colour, then click creatures to put them in it. Click a creature again with the same colour to take it out.</p>
+<div id=bar></div>
+<div id=grid>
+{{CELLS}}</div>
+<p><label for=why><b>Which one would you follow, and why?</b></label></p>
+<textarea id=why placeholder="Number and reason"></textarea>
+<p><button class=main id=done>Finish and show score</button> <span id=left></span></p>
+<div id=out></div>
+<script>
+const KEY=(h=>h.match(/../g).map(x=>String.fromCharCode(parseInt(x,16))).join(''))("{{KEY}}").split(',');
+const COL=['#c0392b','#2471a3','#1e8449','#b9770e','#7d3c98','#555'],NAMES='ABCDEF';
+let cur=0;const pick=new Array(30).fill(null);
+const bar=document.getElementById('bar');
+COL.forEach((c,i)=>{const b=document.createElement('button');b.className='g';b.style.background=c;b.textContent='Group '+NAMES[i];
+ b.onclick=()=>{cur=i;draw()};bar.appendChild(b)});
+document.querySelectorAll('.c').forEach(el=>el.onclick=()=>{const i=+el.dataset.i;pick[i]=pick[i]===cur?null:cur;draw()});
+function draw(){bar.querySelectorAll('.g').forEach((b,i)=>b.setAttribute('aria-pressed',i===cur));
+ document.querySelectorAll('.c').forEach(el=>{const g=pick[+el.dataset.i];el.style.borderColor=g===null?'':COL[g];
+  const t=el.querySelector('b');t.textContent=g===null?'':NAMES[g];t.style.background=g===null?'':COL[g]});
+ const n=pick.filter(x=>x===null).length;document.getElementById('left').textContent=n?n+' not placed yet':''}
+const c2=n=>n*(n-1)/2;
+function ari(a,b){const t={},ra={},rb={};a.forEach((x,i)=>{const k=x+'|'+b[i];t[k]=(t[k]||0)+1;ra[x]=(ra[x]||0)+1;rb[b[i]]=(rb[b[i]]||0)+1});
+ const s=Object.values(t).reduce((p,v)=>p+c2(v),0),sa=Object.values(ra).reduce((p,v)=>p+c2(v),0),sb=Object.values(rb).reduce((p,v)=>p+c2(v),0);
+ const e=sa*sb/c2(a.length),m=(sa+sb)/2;return m===e?1:(s-e)/(m-e)}
+document.getElementById('done').onclick=()=>{
+ if(pick.some(x=>x===null)){document.getElementById('left').textContent='Place every creature first ('+pick.filter(x=>x===null).length+' left)';return}
+ const r=ari(pick.map(String),KEY),out=document.getElementById('out');
+ out.style.display='block';
+ out.textContent='Adjusted Rand index: '+r.toFixed(3)+(r>=0.5?'  (meets the 0.5 bar)':'  (below the 0.5 bar)')+
+  '
+Your groups: '+pick.map((g,i)=>String(i+1).padStart(2,'0')+NAMES[g]).join(' ')+
+  '
+True lineages: '+KEY.map((g,i)=>String(i+1).padStart(2,'0')+':'+g).join(' ')+
+  '
+Would follow: '+document.getElementById('why').value;
+ out.scrollIntoView()};
+draw();
+</script>
+"#;

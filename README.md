@@ -38,7 +38,7 @@ Every command is `./target/release/sim-cli <command> [flags]`. Flags are listed 
 | `timing` | Throughput at four world sizes | ~1 min | table in the terminal |
 | `export` | Records a world for the viewer | ~5 s | `runs/export/world.jsonl` |
 | `chase-clips` | Records kills at tick scales 1, 2, 4, 8, shuffled | ~10 s | `runs/chase-clips/` |
-| `silhouettes` | Evolves a world with bodies on (1,000 generations), takes 30 creatures from 3 lineages, shuffled, for the E4 grouping test | ~1 min | `runs/silhouettes/sheet.html` (open in a browser) and `answer-key.txt` |
+| `silhouettes` | Evolves a world with bodies on (1,000 generations), takes 30 creatures from 3 lineages, shuffled, for the E4 grouping test | ~1 min | `runs/silhouettes/sheet.html` (open in a browser: group, then it scores itself) and `answer-key.txt` |
 | `batch --seeds 10 --generations 2000 --configs base,tides-off` | Survival and diversity check, tides on/off | minutes | `runs/batch/summary.tsv` plus one report per run |
 | `batch --configs bodies,bodies-tides-off` | The same check with E4 bodies deciding abilities | minutes | as above |
 | `body-selection --seeds 10 --generations 500` | E4: do body features evolve differently from neutral drift? (sign test per feature) | a few minutes | table and PASS/FAIL in the terminal |

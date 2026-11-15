@@ -442,3 +442,9 @@ at this commit for the confirmatory run on fresh seeds 31–60 (seeds 1–30 wer
   145 generations in and the three lineages show three different body plans (author's non-blind check:
   one upright form on a wide base, one clover of three lobes, one more varied horizontal form).
 - This is not E4 evidence. E4 needs 5 stranger raters grouping the sheet blind.
+- The sheet is now a rating page: pick a group colour, click creatures into groups (2–6), answer "which
+  would you follow, and why?", then Finish shows the adjusted Rand index against the true lineages
+  (pass per rater ≥ 0.5). The key is embedded hex-encoded and only shown after finishing.
+- **Deviation (author decision, 2026-11-15):** no stranger raters are available, so the author rates the
+  set. That result is tagged *formative*, not *gate*: validation_plan.md requires stranger judges for E4,
+  and the author has already read a description of the three body plans above.
