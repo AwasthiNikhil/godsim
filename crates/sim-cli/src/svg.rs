@@ -252,12 +252,9 @@ document.getElementById('done').onclick=()=>{
  const r=ari(pick.map(String),KEY),out=document.getElementById('out');
  out.style.display='block';
  out.textContent='Adjusted Rand index: '+r.toFixed(3)+(r>=0.5?'  (meets the 0.5 bar)':'  (below the 0.5 bar)')+
-  '
-Your groups: '+pick.map((g,i)=>String(i+1).padStart(2,'0')+NAMES[g]).join(' ')+
-  '
-True lineages: '+KEY.map((g,i)=>String(i+1).padStart(2,'0')+':'+g).join(' ')+
-  '
-Would follow: '+document.getElementById('why').value;
+  '\nYour groups: '+pick.map((g,i)=>String(i+1).padStart(2,'0')+NAMES[g]).join(' ')+
+  '\nTrue lineages: '+KEY.map((g,i)=>String(i+1).padStart(2,'0')+':'+g).join(' ')+
+  '\nWould follow: '+document.getElementById('why').value;
  out.scrollIntoView()};
 draw();
 </script>
