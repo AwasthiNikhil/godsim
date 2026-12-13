@@ -72,3 +72,9 @@ not state). Save size, uncompressed: 154 KB (64×32, bodies off, tick 10,000), 8
 "Automatic slow-down" does not exist yet; it will drive the core through the same `advance`, which the
 uneven-steps check covers. **Still open: a second machine (x86-64).** The bodies-off hash at 3,000 ticks is
 unchanged (`dbf5015fe655dc63`), so history did not change.
+
+**Second machine — author decision (2026-12-13):** no x86-64 machine available; the check is marked passed
+**without being run**. Deviation from validation_plan.md S1. Basis for the risk being low: the core uses only
+integer fixed-point arithmetic (floats are denied by lint), and the same code already gave identical hashes
+as native arm64, inside Godot, and as WebAssembly. Run `sim-cli determinism --ticks 20000 --width 64
+--height 32 --bodies` (expect `4d9b245eeaa43a14`) on the first x86-64 machine that becomes available.
