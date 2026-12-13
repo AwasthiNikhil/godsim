@@ -486,3 +486,10 @@ is the same seed with and without the moon, shown blind as L and R; the key was 
   passed. Deviation from validation_plan.md (stranger judges; the author does not judge experience
   criteria). It also does not settle the open diversity question: the moon changes *what* lives
   (walk+swim share), not reliably *how many* kinds.
+
+### E2 solo session, seed 7 (2026-12-13) — *author-rated, deviation*
+
+Full answers and findings: `results/e2-solo-seed7.md`. The author watched a 3,000-tick bodies-on world and
+asked 30 questions; all could be answered at least partly from the log or rules. Most-asked gap: lineage
+traits over time. Design gap: tides are invisible (flats never flood). "Rated an answer interesting" and
+watching vs reading are pending the author's reply. Deviation: one author tester instead of 3–5.
