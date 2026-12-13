@@ -31,6 +31,7 @@ var clock_lbl: Label
 var list_box: VBoxContainer
 var info: RichTextLabel
 var god_box: VBoxContainer
+var seed_btn: Button
 var creator: PanelContainer
 var c_name: LineEdit
 var c_dist: HSlider
@@ -95,7 +96,7 @@ func _build_space() -> void:
 func _light(d: float) -> float: return 4.0 / (d * d)
 func _warmth(d: float) -> float: return 150.0 * (1.0 / sqrt(d) - 1.0)
 
-func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float) -> void:
+func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float) -> int:
 	var dims: Vector2i = [Vector2i(64, 32), Vector2i(96, 48), Vector2i(128, 64)][size]
 	# Kepler: a year lasts d^1.5 Terra years, and the planet's seasons use that same year.
 	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))))
@@ -114,11 +115,15 @@ func _add_planet(pname: String, seed: int, d: float, size: int, water: float, ti
 	label.modulate = Color(0.85, 0.9, 1.0); label.no_depth_test = true
 	pivot.add_child(label)
 	var moon_node: MeshInstance3D = null
+	var mmat := StandardMaterial3D.new()
+	var mr := 0.8 * sqrt(moon)
 	if moon > 0.0:
 		moon_node = MeshInstance3D.new()
-		var mmesh := SphereMesh.new(); mmesh.radius = 0.35 * sqrt(moon); mmesh.height = mmesh.radius * 2
+		var mmesh := SphereMesh.new(); mmesh.radius = mr; mmesh.height = mr * 2
 		moon_node.mesh = mmesh
-		var mmat := StandardMaterial3D.new(); mmat.albedo_color = Color(0.7, 0.7, 0.72); moon_node.material_override = mmat
+		mmat.albedo_color = Color(0.7, 0.7, 0.72); mmat.roughness = 0.95
+		mmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		moon_node.material_override = mmat
 		pivot.add_child(moon_node)
 	var ring := MeshInstance3D.new()
 	var tor := TorusMesh.new(); tor.inner_radius = d * ORBIT_UNIT - 0.06; tor.outer_radius = d * ORBIT_UNIT + 0.06
@@ -131,12 +136,17 @@ func _add_planet(pname: String, seed: int, d: float, size: int, water: float, ti
 		"pivot": pivot, "globe": globe, "mat": mat, "moon_node": moon_node, "label": label,
 		"phase": randf() * TAU, "radius": r, "tex_tick": -1}
 	planets.append(p)
+	var idx := planets.size() - 1
+	if moon_node:  # a moon is a world too: barren until the player seeds it
+		planets.append({"name": pname + "'s moon", "sim": null, "moon_of": idx, "globe": moon_node, "mat": mmat,
+			"dist": d, "size": 0, "moon": 0.0, "water": 0.3, "tilt": 5.0, "radius": mr, "tex_tick": -1})
 	_update_texture(p)
 	_rebuild_list()
+	return idx
 
 func _update_texture(p: Dictionary) -> void:
 	var sim: Sim = p["sim"]
-	if p["tex_tick"] == sim.tick(): return  # nothing changed (paused)
+	if sim == null or p["tex_tick"] == sim.tick(): return  # barren, or nothing changed (paused)
 	p["tex_tick"] = sim.tick()
 	var img := Image.create_from_data(sim.width() * TEX_K, sim.height() * TEX_K, false, Image.FORMAT_RGB8, sim.terrain_rgb(TEX_K, true))
 	img.generate_mipmaps()
@@ -195,6 +205,8 @@ func _build_ui() -> void:
 	row2.add_child(_button("Lower sea", func(): _god("sea", -0.05)))
 	var open := _button("Open surface →", _open_surface); open.custom_minimum_size.y = 44
 	god_box.add_child(open)
+	seed_btn = _button("Seed life on this moon", _seed_moon); seed_btn.custom_minimum_size.y = 44
+	rv.add_child(seed_btn)
 	ui.add_child(right)
 
 	_build_creator()
@@ -206,7 +218,7 @@ func _rebuild_list() -> void:
 	for c in list_box.get_children(): c.queue_free()
 	for i in planets.size():
 		var idx := i
-		var b := _button(planets[i]["name"], func(): _select(idx))
+		var b := _button(("   ↳ " if planets[i].has("moon_of") else "") + planets[i]["name"], func(): _select(idx))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		list_box.add_child(b)
 
@@ -262,25 +274,42 @@ func _create() -> void:
 	var seed := randi() % 1000000 + 1
 	var pname := c_name.text.strip_edges()
 	if pname == "": pname = "World %d" % (planets.size() + 1)
-	_add_planet(pname, seed, c_dist.value, c_size.selected, c_water.value, c_tilt.value, moon)
+	var idx := _add_planet(pname, seed, c_dist.value, c_size.selected, c_water.value, c_tilt.value, moon)
 	creator.hide()
-	_select(planets.size() - 1)
+	_select(idx)
 
 # ---------- selection, info, god actions ----------
 
 func _select(i: int) -> void:
 	selected = i
-	god_box.visible = i >= 0
+	var barren: bool = i >= 0 and planets[i]["sim"] == null
+	god_box.visible = i >= 0 and not barren
+	seed_btn.visible = barren
 	_info()
+
+# A moon becomes a small world: its planet's sunlight, colder, little water, no tides of its own.
+func _seed_moon() -> void:
+	var p: Dictionary = planets[selected]
+	var host: Dictionary = planets[p["moon_of"]]
+	var d: float = p["dist"]
+	p["sim"] = Sim.create_planet(randi() % 1000000 + 1, 64, 32, _light(d), _warmth(d) - 20.0, p["tilt"], 0.0, p["water"],
+		host["sim"].year_ticks())
+	p["mat"].albedo_color = Color.WHITE
+	_update_texture(p)
+	_select(selected)
 
 func _info() -> void:
 	if selected < 0:
 		var total := 0
-		for p in planets: total += p["sim"].creature_count()
+		for p in planets: if p["sim"]: total += p["sim"].creature_count()
 		info.text = "[font_size=22][b]The star[/b][/font_size]\n\n%d planets · %d creatures in total\n\n[color=#8a94a0]Pick a planet to see it and act on it, or create one with + New planet.[/color]" % [planets.size(), total]
 		return
 	var p: Dictionary = planets[selected]
 	var sim: Sim = p["sim"]
+	if sim == null:
+		info.text = "[font_size=22][b]%s[/b][/font_size]\n\nA barren moon of %s. No life yet.\n\n[color=#8a94a0]Seeding life makes it a small world (64×32): the same sunlight as %s, about 20° colder, little water, no tides.[/color]" % [
+			p["name"], planets[p["moon_of"]]["name"], planets[p["moon_of"]]["name"]]
+		return
 	var moon := "none" if p["moon"] <= 0.0 else "mass %.1f× Terra's" % p["moon"]
 	info.text = "[font_size=22][b]%s[/b][/font_size]\n\n" % p["name"] \
 		+ "[b]%d[/b] creatures in [b]%d[/b] lineages\ntick %d\n\n" % [sim.creature_count(), sim.lineage_count(), sim.tick()] \
@@ -303,6 +332,7 @@ func toggle() -> void:
 func advance(n: int) -> void:  # one clock for every planet
 	for t in n:
 		for i in planets.size():
+			if planets[i]["sim"] == null: continue
 			planets[i]["sim"].advance(1)
 			if surface and i == surface_planet: surface.on_tick()
 	if surface: surface._refresh(false)
@@ -311,6 +341,7 @@ func _process(delta: float) -> void:
 	if playing: advance(ticks_per_frame)
 	if surface: return
 	for p in planets:  # everything moves by simulation time, so pausing stops it
+		if p.has("moon_of"): continue  # placed by its planet
 		var sim: Sim = p["sim"]
 		var t := float(sim.tick())
 		p["pivot"].rotation.y = p["phase"] + TAU * t / sim.year_ticks()   # one orbit per simulated year

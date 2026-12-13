@@ -10,6 +10,7 @@ use sim_records::{Answer, CauseKind, Recorder};
 use std::collections::{HashMap, VecDeque};
 
 mod terrain;
+mod view3d;
 
 struct GodsimExtension;
 
@@ -54,6 +55,7 @@ pub struct Sim {
     feed: VecDeque<Death>,
     // ponytail: records in memory (~40 MB per 3,000 ticks at 96×48); a file per save once saves carry them.
     rec: Recorder,
+    v3: view3d::View3d,
 }
 
 fn traits(c: &Creature) -> String {
@@ -102,7 +104,7 @@ impl Sim {
     fn wrap(world: World) -> Sim {
         let living: Vec<Creature> = world.creatures().to_vec();
         let rec = Recorder::open(":memory:", &world).expect("in-memory records");
-        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new(), rec };
+        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new(), rec, v3: Default::default() };
         for c in &living {
             sim.see(c, None);
         }
@@ -309,6 +311,40 @@ impl Sim {
     #[func]
     fn terrain_rgb(&self, k: i64, dots: bool) -> PackedByteArray {
         PackedByteArray::from(terrain::render(&self.world, k.max(1) as usize, dots))
+    }
+
+    /// Terrain heights (0..1) per cell, row 0 = south; and the scale the 3D view uses for them.
+    #[func]
+    fn heights(&self) -> PackedFloat32Array {
+        PackedFloat32Array::from(view3d::heights(&self.world))
+    }
+
+    #[func]
+    fn height_scale(&self) -> f32 {
+        view3d::HS
+    }
+
+    /// Sea surface now (sea level plus the current tide), in the same 0..1 units as heights.
+    #[func]
+    fn sea_now(&self) -> f32 {
+        view3d::sea_now(&self.world)
+    }
+
+    /// 3D bodies built from each creature's body parts. `colours`: one per creature in `creatures()`
+    /// order. Returns 6 MultiMesh buffers (body, limb, fin, mouth, eye, shell; 16 floats per instance)
+    /// then a PackedVector3Array of display positions in the same order as `creatures()`.
+    #[func]
+    fn bodies3d(&mut self, colours: PackedColorArray) -> VarArray {
+        let cols: Vec<[f32; 4]> = colours.as_slice().iter().map(|c| [c.r, c.g, c.b, c.a]).collect();
+        let hs = view3d::heights(&self.world);
+        let (bufs, pos) = self.v3.build(&self.world, &hs, &cols);
+        let mut out = VarArray::new();
+        for b in bufs {
+            out.push(&PackedFloat32Array::from(b).to_variant());
+        }
+        let v: Vec<Vector3> = pos.iter().map(|p| Vector3::new(p[0], p[1], p[2])).collect();
+        out.push(&PackedVector3Array::from(v).to_variant());
+        out
     }
 
     /// Ticks per year (seasons) and per tide cycle, so the universe view can place orbits and moons by

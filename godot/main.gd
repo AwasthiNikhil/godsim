@@ -34,6 +34,9 @@ var history: Array = []           # [{tick, counts: {lineage: n}}]
 var hab_tex: ImageTexture
 var terrain_tick := -1
 var show_habitats := false
+var use_3d := true
+var view3d: SubViewportContainer
+var s3d: Node3D
 var text_timer := 0.0
 
 var selected := -1
@@ -83,6 +86,8 @@ func _ready() -> void:
 	split.add_child(_side_panel())
 
 	_build_habitat()
+	s3d.setup(self)
+	_show_mode()
 	_refresh(true)
 	map.resized.connect(_fit)
 
@@ -123,7 +128,8 @@ func _top_bar() -> Control:
 	status = Label.new(); bar.add_child(status)
 	var spacer := Control.new(); spacer.size_flags_horizontal = SIZE_EXPAND_FILL; bar.add_child(spacer)
 	var help := Label.new(); help.modulate = MUTED
-	help.text = "space: play/pause · wheel/pinch: zoom · drag/two-finger: pan"
+	help.text = "drag: turn (3D) or pan · shift/right-drag, two fingers: pan · wheel/pinch: zoom"
+	help.clip_text = true; help.size_flags_horizontal = SIZE_EXPAND_FILL; help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bar.add_child(help)
 	if clock == null:  # ponytail: universe save/load comes later; one-planet save/load only standalone
 		bar.add_child(_button("Save", _save))
@@ -132,6 +138,10 @@ func _top_bar() -> Control:
 	hab_check.tooltip_text = "Show the simulation's habitat classes instead of the detailed terrain"
 	hab_check.toggled.connect(func(on): show_habitats = on; _build_habitat(); map.queue_redraw(); _recolour())
 	bar.add_child(hab_check)
+	var v3 := CheckBox.new(); v3.text = "3D"; v3.button_pressed = use_3d
+	v3.tooltip_text = "3D terrain and bodies, or the flat map"
+	v3.toggled.connect(func(on): use_3d = on; _show_mode(); _refresh(true))
+	bar.add_child(v3)
 	bar.add_child(_button("Fit map", _fit))
 	return p
 
@@ -146,6 +156,15 @@ func _map_area() -> Control:
 	map.gui_input.connect(_map_input)
 	map.mouse_exited.connect(func(): hovered = -1; tip.hide())
 	area.add_child(map)
+
+	view3d = SubViewportContainer.new(); view3d.set_anchors_preset(PRESET_FULL_RECT); view3d.stretch = true
+	var vp := SubViewport.new(); vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X
+	vp.handle_input_locally = false
+	view3d.add_child(vp)
+	s3d = Node3D.new(); s3d.set_script(preload("res://surface3d.gd")); vp.add_child(s3d)
+	view3d.gui_input.connect(_map_input)
+	view3d.mouse_exited.connect(func(): hovered = -1; tip.hide())
+	area.add_child(view3d)
 
 	legend_box = PanelContainer.new()
 	legend_box.set_anchors_preset(PRESET_BOTTOM_LEFT)
@@ -298,7 +317,8 @@ func _refresh(force: bool) -> void:
 			_select(n)
 		_centre_on(selected)
 	if force or sim.tick() - terrain_tick >= 10: _build_habitat()  # tide and plants move; ~10 ticks is enough
-	map.queue_redraw()
+	if use_3d: s3d.refresh()
+	else: map.queue_redraw()
 	if force or not playing or text_timer > 0.3:  # text is the slow part
 		text_timer = 0.0
 		_refresh_text()
@@ -350,6 +370,8 @@ func _scale() -> float:  # map pixels per cell
 	return min(map.size.x / W, map.size.y / H) * zoom
 
 func _fit() -> void:
+	if s3d and use_3d:
+		s3d.goal = Vector3(W / 2.0, 0, H / 2.0); s3d.dist = 70.0; s3d.pitch = -0.75; _stop_follow()
 	zoom = 1.0
 	offset = (map.size - Vector2(W, H) * _scale()) / 2
 	map.queue_redraw()
@@ -364,6 +386,7 @@ func _screen(i: int) -> Vector2:
 	return offset + Vector2(cs[i + 1], H - cs[i + 2]) * _scale()
 
 func _centre_on(n: int) -> void:
+	if use_3d: s3d.focus(n); return
 	if n not in index_of: return
 	if zoom < 4.0: zoom = 4.0
 	offset = map.size / 2 - Vector2(cs[index_of[n] + 1], H - cs[index_of[n] + 2]) * _scale()
@@ -390,6 +413,7 @@ func _draw_map() -> void:
 		if n == hovered: map.draw_arc(p, r + 3.0, 0, TAU, 16, Color(1, 1, 1, 0.6), 1.5)
 
 func _nearest(at: Vector2) -> int:
+	if use_3d: return s3d.nearest(at)
 	var best := -1
 	var bd := 14.0  # pixels
 	for i in range(0, cs.size(), 6):
@@ -397,7 +421,12 @@ func _nearest(at: Vector2) -> int:
 		if d < bd: bd = d; best = int(cs[i])
 	return best
 
+func _show_mode() -> void:
+	map.visible = not use_3d
+	view3d.visible = use_3d
+
 func _map_input(e: InputEvent) -> void:
+	if use_3d and s3d.camera_input(e): return
 	if e is InputEventMagnifyGesture:
 		_zoom_at(e.position, e.factor); return
 	if e is InputEventPanGesture:
@@ -475,6 +504,7 @@ func _stop_follow() -> void:
 func _highlight(r: int) -> void:
 	lineage_hl = -1 if lineage_hl == r else r
 	map.queue_redraw()
+	if use_3d: s3d.refresh()
 	_refresh_text()
 
 func _lineage_text() -> void:
