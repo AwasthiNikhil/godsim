@@ -2,3 +2,8 @@ config_version=5
 
 [application]
 config/name="godsim"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=860

@@ -55,6 +55,10 @@ Godot 4.8 in `/Applications`. Build the bridge, import once, then run the S1 por
     /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --import
     /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --script s1_check.gd
 
+Live follow view (seed 7, 96×48, bodies on; the same world as the E2 export): open `godot/` in Godot and
+press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`. Play/Step, click a creature or
+any `#number` to read its life story (traits, children, kills, death).
+
 ### 4. Watch a world
 
     ./target/release/sim-cli export --ticks 1000
