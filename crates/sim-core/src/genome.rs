@@ -5,7 +5,7 @@ use crate::fixed::{Fx, Sat};
 use crate::rng::{EntityId, Purpose, draw, unit};
 
 /// Every trait and its range is [Provisional], set in S0-lite.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Genome {
     // Stand-ins for the body until E4 (design entry #13).
     pub size: Fx,

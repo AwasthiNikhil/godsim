@@ -52,3 +52,23 @@ Godot 4.8 (official macOS build), gdext 0.5 (API 4.6). `godot/s1_check.gd` runs 
 inside Godot: hash `76392766799ba133`, 1,381 creatures, identical to `sim-cli determinism`. 17.7 s, the same
 speed as native (the core is the same native library). Only the bodies-off world was checked; the bodies-on
 check and a second machine (x86-64) are still open for S1.
+
+## S1 remainder (2026-12-13)
+
+Save/reload added to the core: `World::save()` / `World::load()`, a full-state checkpoint (magic, format
+version `SAVE_FORMAT = 1`, crate version as build ID, then postcard). Pending events are not saved (output,
+not state). Save size, uncompressed: 154 KB (64×32, bodies off, tick 10,000), 829 KB (64×32, bodies on),
+2.1 MB (128×64, bodies on, 7,218 creatures): about 0.3 KB per creature with bodies, inside the provisional
+5 MB-per-checkpoint target up to ~17k creatures before compression.
+
+| Check (seed 1, 64×32, 20,000 ticks) | Bodies off | Bodies on |
+|---|---|---|
+| Native, straight vs uneven batches vs saved at 10,000 + reloaded (`sim-cli determinism [--bodies]`) | PASS `76392766799ba133` | PASS `4d9b245eeaa43a14` |
+| In Godot: straight | PASS | PASS |
+| In Godot: uneven steps with every view read in between (= pausing, speed changes, following, hover) | PASS | PASS |
+| In Godot: saved to disk halfway, reloaded, finished | PASS | PASS |
+| sim-core test `save_and_reload_cannot_matter` (both modes, plus rejecting a non-save) | PASS | PASS |
+
+"Automatic slow-down" does not exist yet; it will drive the core through the same `advance`, which the
+uneven-steps check covers. **Still open: a second machine (x86-64).** The bodies-off hash at 3,000 ticks is
+unchanged (`dbf5015fe655dc63`), so history did not change.

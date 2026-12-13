@@ -7,7 +7,7 @@ use crate::genome::Genome;
 use crate::rng::EntityId;
 use crate::spatial::Pos;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Creature {
     pub id: EntityId,
     pub parent: Option<EntityId>,

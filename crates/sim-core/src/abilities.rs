@@ -7,7 +7,7 @@ use crate::environment::Habitat;
 use crate::fixed::{Fx, Sat};
 use crate::genome::Genome;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Abilities {
     /// Cells per tick on land (lowland, highland).
     pub land_speed: Fx,

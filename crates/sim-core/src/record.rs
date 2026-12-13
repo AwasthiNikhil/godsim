@@ -8,7 +8,7 @@ use crate::environment::Habitat;
 use crate::rng::EntityId;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeathCause {
     Starved,
     /// Ran out of energy while outside its temperature tolerance.
@@ -19,7 +19,7 @@ pub enum DeathCause {
     OldAge,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     Birth {
         tick: u64,
@@ -45,7 +45,7 @@ pub enum Event {
 
 /// Habitat attribution (design §3): births per founder lineage per habitat class.
 /// Origin tag for S0-lite: `TidalFlat` exists only because of the moon.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct HabitatAttribution {
     pub births: BTreeMap<(u32, Habitat), u64>,
 }

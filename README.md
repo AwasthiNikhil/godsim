@@ -34,7 +34,7 @@ Every command is `./target/release/sim-cli <command> [flags]`. Flags are listed 
 
 | Command | What it does | Time | Output |
 |---|---|---|---|
-| `determinism --ticks 20000` | Runs one world twice with different batching; hashes must match | ~40 s | PASS/FAIL in the terminal |
+| `determinism --ticks 20000 [--bodies]` | Runs one world three ways (straight, uneven batches, saved and reloaded halfway); hashes must match | ~40 s | PASS/FAIL in the terminal |
 | `timing` | Throughput at four world sizes | ~1 min | table in the terminal |
 | `export` | Records a world for the viewer | ~5 s | `runs/export/world.jsonl` |
 | `chase-clips` | Records kills at tick scales 1, 2, 4, 8, shuffled | ~10 s | `runs/chase-clips/` |
@@ -56,8 +56,9 @@ Godot 4.8 in `/Applications`. Build the bridge, import once, then run the S1 por
     /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --script s1_check.gd
 
 Live follow view (seed 7, 96×48, bodies on; the same world as the E2 export): open `godot/` in Godot and
-press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`. Play/Step, click a creature or
-any `#number` to read its life story (traits, children, kills, death).
+press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`. Space plays/pauses; click a
+creature or any `#number` for its story; Follow tracks it down its family line; Lineages and Deaths tabs;
+Save/Load keep one world in Godot's user folder.
 
 ### 4. Watch a world
 

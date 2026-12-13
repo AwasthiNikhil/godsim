@@ -16,7 +16,7 @@ const fn mix(mut z: u64) -> u64 {
 }
 
 /// What a draw is for. Two uses never share a key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Purpose {
     Move = 1,
@@ -29,7 +29,7 @@ pub enum Purpose {
 }
 
 /// Kind tag in the top byte of every entity ID, so namespaces never collide.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Kind {
     Cell = 1,
@@ -39,7 +39,7 @@ pub enum Kind {
 }
 
 /// Lineage-derived entity ID: kind tag (8 bits) + 120-bit hash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct EntityId(u128);
 
 impl EntityId {

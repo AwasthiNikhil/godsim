@@ -5,6 +5,8 @@ version.workspace = true
 
 [dependencies]
 blake3 = "1"
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", features = ["use-std"] }
 
 [features]
 ground-truth = []

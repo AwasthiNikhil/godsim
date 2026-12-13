@@ -108,6 +108,8 @@ func _top_bar() -> Control:
 	var help := Label.new(); help.modulate = MUTED
 	help.text = "space: play/pause · wheel/pinch: zoom · drag/two-finger: pan"
 	bar.add_child(help)
+	bar.add_child(_button("Save", _save))
+	bar.add_child(_button("Load", _load))
 	bar.add_child(_button("Fit map", _fit))
 	return p
 
@@ -214,6 +216,22 @@ func _advance(n: int) -> void:
 		sim.advance(1)
 		if sim.tick() % SAMPLE_EVERY == 0: _sample()
 	_refresh(false)
+
+func _save_path() -> String:
+	return OS.get_user_data_dir() + "/world.godsim"
+
+func _save() -> void:
+	status.text = "   saved tick %d" % sim.tick() if sim.save_to(_save_path()) else "   save failed"
+
+func _load() -> void:  # the world resumes exactly; the view's records (stories, feed, chart) restart here
+	var loaded := Sim.load_from(_save_path())
+	if loaded == null:
+		status.text = "   no save to load"; return
+	sim = loaded
+	history.clear(); selected = -1; family = PackedInt32Array(); lineage_hl = -1; _stop_follow()
+	life.text = ""
+	_refresh(true)
+	status.text += "   (loaded)"
 
 func _sample() -> void:
 	var counts := {}

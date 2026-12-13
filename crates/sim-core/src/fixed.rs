@@ -7,7 +7,7 @@
 
 /// Fixed-point number: `i64` with 16 fractional bits.
 /// ponytail: one format for every quantity; per-quantity formats are [Provisional], split if S0-lite needs it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Fx(i64);
 
 impl Fx {
@@ -52,7 +52,7 @@ fn clamp_i128(v: i128) -> Option<i64> {
 
 /// Saturating arithmetic with a per-world saturation counter.
 /// Test builds assert the count stays zero (design §2, Overflow).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sat {
     pub count: u64,
 }

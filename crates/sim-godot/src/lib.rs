@@ -176,6 +176,31 @@ impl Sim {
         Gd::from_object(sim)
     }
 
+    /// Write a full-state save (checkpoint). Returns false on an I/O error.
+    #[func]
+    fn save_to(&self, path: GString) -> bool {
+        std::fs::write(path.to_string(), self.world.save()).is_ok()
+    }
+
+    /// Load a save. The view's records (life stories, feed) restart from the loaded tick.
+    /// Returns null (and logs why) if the file is missing or not a readable save.
+    #[func]
+    fn load_from(path: GString) -> Option<Gd<Sim>> {
+        let world = match std::fs::read(path.to_string()).map_err(|e| e.to_string()).and_then(|b| World::load(&b)) {
+            Ok(w) => w,
+            Err(e) => {
+                godot_error!("load {path}: {e}");
+                return None;
+            }
+        };
+        let living: Vec<Creature> = world.creatures().to_vec();
+        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new() };
+        for c in &living {
+            sim.see(c, None);
+        }
+        Some(Gd::from_object(sim))
+    }
+
     #[func]
     fn advance(&mut self, ticks: i64) {
         for _ in 0..ticks {

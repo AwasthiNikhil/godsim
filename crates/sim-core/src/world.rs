@@ -15,6 +15,10 @@ use crate::record::{DeathCause, Event};
 use crate::rng::{EntityId, Purpose, chance, draw, unit};
 use crate::spatial::{Grid, Pos};
 
+const SAVE_MAGIC: [u8; 8] = *b"GODSIM\0\x01";
+/// Bump when any saved struct changes shape.
+pub const SAVE_FORMAT: u32 = 1;
+
 fn abilities(g: &Genome, params: &SimParams, scale: Fx, sat: &mut Sat) -> Option<Abilities> {
     if params.bodies == BodyMode::Neutral {
         Some(Abilities::from_genome(g, scale, sat))
@@ -23,6 +27,7 @@ fn abilities(g: &Genome, params: &SimParams, scale: Fx, sat: &mut Sat) -> Option
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct World {
     seed: u64,
     config: InitialWorldConfig,
@@ -34,6 +39,8 @@ pub struct World {
     tick: u64,
     sat: Sat,
     stats: Stats,
+    /// Not saved: events are output waiting to be drained, not state (nothing hashes them).
+    #[serde(skip)]
     events: Vec<Event>,
     hashes: Vec<(u64, [u8; 32])>,
 }
@@ -124,6 +131,30 @@ impl World {
                 kind,
             },
         );
+    }
+
+    /// Full-state save (a checkpoint). Format: magic, format version, crate version, then postcard.
+    /// Loading it and advancing gives the same hashes as never having saved (S1).
+    pub fn save(&self) -> Vec<u8> {
+        let mut out = SAVE_MAGIC.to_vec();
+        out.extend(SAVE_FORMAT.to_le_bytes());
+        let build = env!("CARGO_PKG_VERSION").as_bytes();
+        out.push(build.len() as u8);
+        out.extend(build);
+        out.extend(postcard::to_stdvec(self).expect("world serialises"));
+        out
+    }
+
+    pub fn load(bytes: &[u8]) -> Result<World, String> {
+        let rest = bytes.strip_prefix(SAVE_MAGIC.as_slice()).ok_or("not a godsim save")?;
+        let (ver, rest) = rest.split_at_checked(4).ok_or("truncated save")?;
+        let ver = u32::from_le_bytes(ver.try_into().expect("4 bytes"));
+        if ver != SAVE_FORMAT {
+            return Err(format!("save format {ver}, this build reads {SAVE_FORMAT}"));
+        }
+        let (&n, rest) = rest.split_first().ok_or("truncated save")?;
+        let rest = rest.get(n as usize..).ok_or("truncated save")?;
+        postcard::from_bytes(rest).map_err(|e| format!("bad save: {e}"))
     }
 
     pub fn state_hash(&self) -> [u8; 32] {

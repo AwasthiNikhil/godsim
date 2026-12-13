@@ -156,3 +156,21 @@ fn bodies_are_deterministic_and_change_history() {
     assert!(a.creatures().iter().all(|c| c.genome.body.is_some()));
     assert_ne!(a.state_hash(), run(5, 400, &[400]).state_hash());
 }
+
+#[test]
+fn save_and_reload_cannot_matter() {
+    for bodies in [BodyMode::Off, BodyMode::On] {
+        let params = SimParams { bodies, ..SimParams::default() };
+        let mut straight = World::new(9, small(), params.clone());
+        straight.advance(600);
+        let mut saved = World::new(9, small(), params.clone());
+        saved.advance(250);
+        let bytes = saved.save();
+        let mut loaded = World::load(&bytes).expect("loads");
+        assert_eq!(loaded.state_hash(), saved.state_hash());
+        loaded.advance(350);
+        assert_eq!(loaded.state_hash(), straight.state_hash(), "{bodies:?}");
+        assert_eq!(loaded.stored_hashes(), straight.stored_hashes());
+    }
+    assert!(World::load(b"not a save").is_err());
+}

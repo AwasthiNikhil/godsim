@@ -1,6 +1,6 @@
 //! Headless runner for the S0-lite spikes.
 //!
-//!   sim-cli determinism [--ticks N] [--seed S] [--width W --height H]
+//!   sim-cli determinism [--bodies] [--ticks N] [--seed S] [--width W --height H]
 //!   sim-cli timing      [--ticks N] [--warmup N] [--repeats R] [--seed S]
 //!   sim-cli export      [--ticks N] [--every K] [--seed S] [--bodies] [--width W --height H] [--out FILE]
 //!   sim-cli batch       [--first-seed 1] [--seeds 10] [--generations 2000] [--configs base,tides-off,bodies,bodies-tides-off] [--width W --height H] [--out DIR]
@@ -54,18 +54,29 @@ fn hex(h: &[u8; 32]) -> String {
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Run the same inputs twice with different tick batching; hashes must match exactly.
+/// Run the same inputs twice with different tick batching, and a third time saved and reloaded halfway;
+/// hashes must match exactly.
 fn determinism(args: &[String]) {
     let ticks = flag(args, "--ticks", 100_000);
     let seed = flag(args, "--seed", 1);
     let cfg = config(args, 128, 64);
+    let params = SimParams {
+        bodies: if args.iter().any(|a| a == "--bodies") { BodyMode::On } else { BodyMode::Off },
+        ..SimParams::default()
+    };
 
     let start = Instant::now();
-    let mut a = World::new(seed, cfg.clone(), SimParams::default());
+    let mut a = World::new(seed, cfg.clone(), params.clone());
     a.advance(ticks);
     let t_a = start.elapsed();
 
-    let mut b = World::new(seed, cfg, SimParams::default());
+    let mut c = World::new(seed, cfg.clone(), params.clone());
+    c.advance(ticks / 2);
+    let bytes = c.save();
+    let mut c = World::load(&bytes).expect("reload");
+    c.advance(ticks - ticks / 2);
+
+    let mut b = World::new(seed, cfg, params);
     let mut done = 0;
     let mut k = 0;
     while done < ticks {
@@ -76,11 +87,17 @@ fn determinism(args: &[String]) {
     }
 
     let same = a.state_hash() == b.state_hash() && a.stored_hashes() == b.stored_hashes();
+    let reload_same = a.state_hash() == c.state_hash() && a.stored_hashes() == c.stored_hashes();
     println!("ticks            {ticks}");
     println!("final hash       {}", hex(&a.state_hash()));
     println!(
         "stored hashes    {} (all equal: {same})",
         a.stored_hashes().len()
+    );
+    println!(
+        "save at tick {:<6}{} KB, reload then finish: equal {reload_same}",
+        ticks / 2,
+        bytes.len() / 1024
     );
     println!("creatures        {}", a.creatures().len());
     println!("saturations      {}", a.saturation_count());
@@ -93,7 +110,7 @@ fn determinism(args: &[String]) {
         std::env::consts::ARCH,
         std::env::consts::OS
     );
-    if !same || a.saturation_count() > 0 {
+    if !same || !reload_same || a.saturation_count() > 0 {
         eprintln!("FAIL");
         std::process::exit(1);
     }

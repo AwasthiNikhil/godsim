@@ -9,7 +9,7 @@
 use crate::fixed::{Fx, Sat};
 use crate::rng::{EntityId, Purpose, below, chance, draw, unit};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Function {
     Core,
     Segment,
@@ -44,7 +44,7 @@ impl Function {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Node {
     pub function: Function,
     /// Part length in body units.
@@ -55,7 +55,7 @@ pub struct Node {
     pub recursion_limit: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Edge {
     pub from: u8,
     pub to: u8,
@@ -67,7 +67,7 @@ pub struct Edge {
     pub mirror: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BodyGraph {
     pub nodes: Vec<Node>,
     /// Stored order is the growth order.
@@ -75,7 +75,7 @@ pub struct BodyGraph {
     pub root: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GrowthLimits {
     pub max_parts: usize,
     pub max_depth: usize,
@@ -97,7 +97,7 @@ impl Default for GrowthLimits {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Part {
     pub function: Function,
     pub node: u8,
@@ -119,7 +119,7 @@ impl Part {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BodyTree {
     pub parts: Vec<Part>,
 }

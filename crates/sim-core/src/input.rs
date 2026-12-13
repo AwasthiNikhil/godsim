@@ -2,13 +2,13 @@
 
 use crate::fixed::Fx;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Actor {
     Player,
 }
 
 /// S0-lite action kinds. Payloads are already fixed-point (design §2, Inputs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ActionKind {
     /// Add to every cell's temperature.
     TemperatureOffset(Fx),
@@ -16,13 +16,13 @@ pub enum ActionKind {
     WaterLevel(Fx),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Action {
     pub actor: Actor,
     pub kind: ActionKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     /// Applied at the start of this tick; effects first appear in state `tick + 1`.
     pub tick: u64,
@@ -30,7 +30,7 @@ pub struct Entry {
     pub action: Action,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InputLog {
     entries: Vec<Entry>,
     next_seq: u32,

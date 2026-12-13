@@ -2,7 +2,7 @@
 
 use crate::fixed::Fx;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub births: u64,
     /// Sum of parental ages at birth, in ticks.

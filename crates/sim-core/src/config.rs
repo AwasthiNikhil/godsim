@@ -2,7 +2,7 @@
 
 use crate::fixed::Fx;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Moon {
     /// Relative to a reference moon (1.0).
     pub mass: Fx,
@@ -11,7 +11,7 @@ pub struct Moon {
 }
 
 /// Everything chosen before time starts. Part of history's inputs; saved with every save and fork.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InitialWorldConfig {
     pub width: u32,
     pub height: u32,
@@ -42,7 +42,7 @@ impl Default for InitialWorldConfig {
 }
 
 /// Tunable constants. Every value here is [Provisional] (design §2, §5), set in S0-lite.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SimParams {
     /// Environment fields (light, temperature, tide) update every this many ticks.
     pub env_interval: u64,
@@ -67,7 +67,7 @@ pub struct SimParams {
 }
 
 /// E4 body switch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BodyMode {
     /// S0-lite rules: no body graph; abilities from the size, speed and sense stand-ins.
     Off,

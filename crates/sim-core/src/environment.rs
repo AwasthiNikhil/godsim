@@ -6,7 +6,7 @@ use crate::fixed::{Fx, Sat};
 use crate::rng::{EntityId, Purpose, draw, unit};
 use crate::spatial::{CellId, Grid};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Habitat {
     DeepWater,
     ShallowWater,
@@ -38,7 +38,7 @@ impl Habitat {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Environment {
     pub height: Vec<Fx>,
     pub light: Vec<Fx>,
