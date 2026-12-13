@@ -131,7 +131,7 @@ These properties of the system support the goals:
 *   **Q1. Chase length vs. throughput [Unresolved].** A recognisable predator–prey chase must be visible **[Settled]**, but the minimum number of ticks it needs is not yet measured. If chases need more ticks than throughput allows, the options are a smaller world, a slower opening, or chases visible only when following an individual. Decided after the S0-lite measurement.
 *   **Q2. Promotion timing vs. never forcing [Unresolved].** If the default world misses the 6-minute target, only the default planet settings and the prologue rules may change. If that isn't enough, either relax the target or accept a longer opening. Decided after the step P measurements.
 *   **Q3. Promotion trigger [Unresolved].** Candidates: a body plan with parts, self-powered movement plus interaction, or colonies whose arrangement affects survival, or a combination. Decided after the step P spike.
-*   **Q4. Engine and framework [Unresolved].** Chosen right after G1 **[Settled timing]**, using what Phases A and B show. Limited by Decision C1 and the Rust core: the engine must be able to call a Rust library, either natively (for example Bevy), through bindings (for example Godot via gdext), or through a C interface (for example Unity or Unreal native plugins).
+*   **Q4. Engine and framework [Settled: Godot 4 with the Rust core through gdext, by the author on 2026-12-13; see results/engine-decision.md].** Chosen right after G1 **[Settled timing]**, using what Phases A and B show. Limited by Decision C1 and the Rust core: the engine must be able to call a Rust library, either natively (for example Bevy), through bindings (for example Godot via gdext), or through a C interface (for example Unity or Unreal native plugins).
 *   **Q5. Art direction [Unresolved].** 2D or 3D, realistic or stylised. Decided after E4 (silhouettes) and S4b (movement).
 *   **Q6. Opening order [Unresolved].** Creation-first or discovery-first. Decided by player tests (E1 on paper, S7a in the build), not in this document.
 *   **Q7. The feed and curiosity [Unresolved].** S7b records whether each investigation followed a feed suggestion. That evidence decides whether the feed supports a working curiosity loop or covers for a weak one.
@@ -485,7 +485,7 @@ A fork always gets its own timeline ID, and the original timeline is never touch
     *   the world editor with live overlays;
     *   intervention tools.
 *   **The promotion boundary** is drawn with the presentation that wins the E5 test (fog line, "Founders" badge, or narrowing river).
-*   **Engine and art direction:** **[Unresolved, Q4 and Q5]**.
+*   **Engine:** Godot 4 + gdext **[Settled, Q4]**. **Art direction:** **[Unresolved, Q5]**.
 *   **Running the simulation ahead of the display:** **[Deferred]**. Without it, "skip to next event" runs the core at full speed until the event, and the player waits for it.
 
 ### 12. Leaving room for Scale B [Settled]

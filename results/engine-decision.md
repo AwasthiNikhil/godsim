@@ -1,4 +1,4 @@
-# Engine decision (Phase C, after G1) — *recommendation, awaiting the author*
+# Engine decision (Phase C, after G1)
 
 ## Evidence from Phases A and B
 
@@ -38,3 +38,10 @@ If a desktop app is wanted later, the same page can be wrapped (e.g. Tauri) with
 
 **Revisit if:** the movement test (S4b) shows 3D or rich animation is needed for following (then B), or
 the facts store cannot meet its targets in sqlite-wasm.
+
+## Decision (author, 2026-12-13): **B, Godot 4 + gdext**
+
+The author chose Godot over the recommended web display. The core stays a native Rust library loaded into
+Godot in the same process (C1). Consequences to handle: S1 must show the hash is unchanged when the core runs
+inside Godot; the follow view's text UI (feed, life history, legends, clickable IDs) is built from Control
+nodes; the WebAssembly result above remains a fallback for a browser build.
