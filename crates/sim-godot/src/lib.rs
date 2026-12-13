@@ -45,7 +45,7 @@ fn traits(c: &Creature) -> String {
     let a = &c.abilities;
     let g = &c.genome;
     format!(
-        "size {:.1}, diet {:.2}{}, walks {:.2}, swims {:.2}, armour {:.2}\nlikes {:.2}±{:.2}, lifespan {}, child energy {:.1}",
+        "size {:.1}, diet {:.2}{}\nwalks {:.2}, swims {:.2}, armour {:.2}\nlikes temperature {:.2}±{:.2}\nlifespan {}, child energy {:.1}",
         f(a.size),
         f(g.diet),
         if g.diet >= sim_core::abilities::HUNTER_DIET { " (hunter)" } else { "" },

@@ -19,6 +19,10 @@ var cs := PackedFloat32Array()
 var colour_of := {}   # lineage -> Color
 var hab_tex: ImageTexture
 var since_text := 0.0
+var zoom := 1.0              # 1 = whole world fits the map panel
+var offset := Vector2.ZERO   # map panel pixels
+var dragging := false
+var dragged := 0.0
 
 var map: Control
 var play_btn: Button
@@ -29,6 +33,10 @@ var legend: RichTextLabel
 
 func _ready() -> void:
 	sim = Sim.create(SEED, W, H, true)
+	# Retina: scale the whole UI by the screen's scale so text is readable.
+	get_window().content_scale_factor = DisplayServer.screen_get_scale()
+	theme = Theme.new()
+	theme.default_font_size = 16
 	set_anchors_preset(PRESET_FULL_RECT)
 	var split := HSplitContainer.new()
 	split.set_anchors_preset(PRESET_FULL_RECT)
@@ -46,18 +54,22 @@ func _ready() -> void:
 	speed.select(1)
 	speed.item_selected.connect(func(i): ticks_per_frame = speed.get_item_id(i))
 	bar.add_child(speed)
+	var fit := Button.new(); fit.text = "Fit map"; fit.pressed.connect(_fit); bar.add_child(fit)
 	tick_lbl = Label.new(); bar.add_child(tick_lbl)
+	var help := Label.new(); help.text = "   wheel/pinch: zoom · drag or two-finger scroll: pan · click: select"
+	help.modulate = Color(0.6, 0.65, 0.7); bar.add_child(help)
 
 	map = Control.new()
 	map.size_flags_vertical = SIZE_EXPAND_FILL
 	map.clip_contents = true
+	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # sharp cells when zoomed in
 	map.draw.connect(_draw_map)
 	map.gui_input.connect(_map_input)
 	left.add_child(map)
-	legend = _text(70); left.add_child(legend)
+	legend = _text(0); legend.fit_content = true; left.add_child(legend)
 
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 380
+	right.custom_minimum_size.x = 460
 	split.add_child(right)
 	right.add_child(_heading("Deaths (newest first, click a number)"))
 	feed = _text(0); feed.size_flags_vertical = SIZE_EXPAND_FILL; right.add_child(feed)
@@ -66,6 +78,7 @@ func _ready() -> void:
 
 	_build_habitat()
 	_refresh(true)
+	map.resized.connect(_fit)
 
 func _heading(t: String) -> Label:
 	var l := Label.new(); l.text = t; l.modulate = Color(0.6, 0.65, 0.7); return l
@@ -75,7 +88,8 @@ func _text(min_h: int) -> RichTextLabel:
 	r.bbcode_enabled = true
 	r.scroll_following = false
 	r.custom_minimum_size.y = min_h
-	r.add_theme_font_size_override("normal_font_size", 13)
+	r.add_theme_font_size_override("normal_font_size", 15)
+	r.add_theme_font_size_override("bold_font_size", 15)
 	r.meta_clicked.connect(func(m): _select(int(str(m))))
 	return r
 
@@ -130,21 +144,33 @@ func _recolour() -> void:
 				colour_of[r] = c; used.append(c); break
 	var parts := []
 	for i in HAB_NAMES.size():
-		parts.append("[color=#%s]■[/color] %s" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]])
+		parts.append("[color=#%s][font_size=24]■[/font_size][/color] %s" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]])
 	var line2 := []
 	for r in top:
-		line2.append("[color=#%s]●[/color] %d (%d)" % [colour_of[r].to_html(false), r, counts[r]])
+		line2.append("[color=#%s][font_size=24]●[/font_size][/color] %d (%d)" % [colour_of[r].to_html(false), r, counts[r]])
 	legend.text = "   ".join(parts) + "\n" + "   ".join(line2) + "   [color=#6b7280]●[/color] other lineages   [color=#ff4a3a]○[/color] ring = hunter (diet ≥ 0.3)   lineage (living count)"
 
-func _scale() -> float:
-	return min(map.size.x / W, map.size.y / H)
+func _scale() -> float:  # map pixels per cell
+	return min(map.size.x / W, map.size.y / H) * zoom
+
+func _fit() -> void:  # whole world, centred in the panel
+	zoom = 1.0
+	offset = (map.size - Vector2(W, H) * _scale()) / 2
+	map.queue_redraw()
+
+func _zoom_at(at: Vector2, factor: float) -> void:
+	var z: float = clamp(zoom * factor, 1.0, 24.0)
+	offset = at - (at - offset) * (z / zoom)
+	zoom = z
+	map.queue_redraw()
 
 func _draw_map() -> void:
 	var s := _scale()
-	map.draw_texture_rect(hab_tex, Rect2(0, 0, W * s, H * s), false)
+	map.draw_texture_rect(hab_tex, Rect2(offset, Vector2(W, H) * s), false)
 	for i in range(0, cs.size(), 6):
-		var p := Vector2(cs[i + 1] * s, (H - cs[i + 2]) * s)
-		var r: float = max(1.5, sqrt(cs[i + 4]) * s * 0.2)
+		var p := offset + Vector2(cs[i + 1], H - cs[i + 2]) * s
+		if p.x < -20 or p.y < -20 or p.x > map.size.x + 20 or p.y > map.size.y + 20: continue
+		var r: float = clamp(sqrt(cs[i + 4]) * s * 0.2, 1.5, 12.0)
 		map.draw_circle(p, r + 0.8, Color(0, 0, 0, 0.8))  # dark edge so dots read on any habitat
 		map.draw_circle(p, r, colour_of.get(int(cs[i + 3]), OTHER))
 		if cs[i + 5] >= 0.3:
@@ -153,12 +179,25 @@ func _draw_map() -> void:
 			map.draw_arc(p, r + 5.0, 0, TAU, 20, Color.WHITE, 2.0)
 
 func _map_input(e: InputEvent) -> void:
-	if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT): return
+	if e is InputEventMagnifyGesture:
+		_zoom_at(e.position, e.factor); return
+	if e is InputEventPanGesture:
+		offset -= e.delta * 12.0; map.queue_redraw(); return
+	if e is InputEventMouseMotion and dragging:
+		offset += e.relative; dragged += e.relative.length(); map.queue_redraw(); return
+	if not e is InputEventMouseButton: return
+	if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: _zoom_at(e.position, 1.15); return
+	if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: _zoom_at(e.position, 1 / 1.15); return
+	if e.button_index != MOUSE_BUTTON_LEFT: return
+	if e.pressed:
+		dragging = true; dragged = 0.0; return
+	dragging = false
+	if dragged > 4.0: return  # it was a pan, not a click
 	var s := _scale()
-	var x: float = e.position.x / s
-	var y: float = H - e.position.y / s
+	var x: float = (e.position.x - offset.x) / s
+	var y: float = H - (e.position.y - offset.y) / s
 	var best := -1
-	var bd := 1.5
+	var bd: float = max(0.6, 12.0 / s)  # about 12 pixels, whatever the zoom
 	for i in range(0, cs.size(), 6):
 		var d := Vector2(cs[i + 1] - x, cs[i + 2] - y).length()
 		if d < bd: bd = d; best = int(cs[i])
