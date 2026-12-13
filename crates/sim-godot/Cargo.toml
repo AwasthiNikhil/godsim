@@ -1,0 +1,14 @@
+[package]
+name = "sim-godot"
+edition.workspace = true
+version.workspace = true
+
+# Godot display layer (engine decision 2026-12-13). Display and input only: it reads the core, never changes history.
+# Not under the workspace `unsafe_code = "forbid"`: gdext's entry-point macro needs `unsafe impl`.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = "0.5"
+sim-core = { path = "../sim-core" }
