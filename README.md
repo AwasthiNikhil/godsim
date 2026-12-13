@@ -63,7 +63,8 @@ god controls (heat/cool, raise/lower sea: recorded in history) and **Open surfac
 **Create a species…** designs one (walker, swimmer or amphibian; shell; diet; size; liked temperature) and
 releases it; in a surface view, **Carry 30 of its lineage to** copies a lineage to another world, barren moons
 included. Moons are worlds: select one and seed life on it. **Save / Load** in the universe keep every world
-with its records and creature stories (`user://universe.save`).
+with its records and creature stories (`user://universe.save`). **Fork timeline** copies a world exactly into a parallel
+timeline on the same clock; the panel says "identical so far" until you act differently on one, then compares them.
 Run: open `godot/` in Godot and press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`.
 In the surface view: Space plays/pauses; click a
 creature or any `#number` for its story; Follow tracks it down its family line; Lineages and Deaths tabs;

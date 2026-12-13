@@ -217,6 +217,9 @@ func _build_ui() -> void:
 	row2.add_child(_button("Lower sea", func(): _god("sea", -0.05)))
 	var open := _button("Open surface →", _open_surface); open.custom_minimum_size.y = 44
 	god_box.add_child(open)
+	var fork := _button("Fork timeline", _fork)
+	fork.tooltip_text = "Copy this world exactly as it is now into a parallel timeline. Act differently on one, then compare."
+	god_box.add_child(fork)
 	seed_btn = _button("Seed life on this moon", _seed_moon); seed_btn.custom_minimum_size.y = 44
 	rv.add_child(seed_btn)
 	species_btn = _button("Create a species…", _open_species); species_btn.custom_minimum_size.y = 40
@@ -331,6 +334,7 @@ func _save() -> void:
 	for p in planets:
 		list.append({"name": p["name"], "dist": p["dist"], "size": p["size"], "moon": p["moon"], "water": p["water"],
 			"tilt": p["tilt"], "phase": p.get("phase", 0.0), "moon_of": p.get("moon_of", -1),
+			"fork_of": p.get("fork_of", -1), "fork_tick": p.get("fork_tick", 0),
 			"sim": p["sim"].save_bytes() if p["sim"] else null})
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -360,6 +364,7 @@ func _load() -> void:
 			continue
 		var i := _add_planet(q["name"], 0, q["dist"], q["size"], q["water"], q["tilt"], q["moon"], Sim.load_bytes(q["sim"]))
 		planets[i]["phase"] = q["phase"]
+		if q.get("fork_of", -1) >= 0: planets[i]["fork_of"] = q["fork_of"]; planets[i]["fork_tick"] = q["fork_tick"]
 	_rebuild_list()
 	_select(0 if planets.size() > 0 else -1)
 	note.text = "Loaded %d worlds." % planets.size()
@@ -436,10 +441,42 @@ func _info() -> void:
 			p["name"], planets[p["moon_of"]]["name"], planets[p["moon_of"]]["name"]]
 		return
 	var moon := "none" if p["moon"] <= 0.0 else "mass %.1f× Terra's" % p["moon"]
-	info.text = "[font_size=22][b]%s[/b][/font_size]\n\n" % p["name"] \
+	info.text = "[font_size=22][b]%s[/b][/font_size]\n\n" % p["name"] + _fork_text(p) \
 		+ "[b]%d[/b] creatures in [b]%d[/b] lineages\ntick %d\n\n" % [sim.creature_count(), sim.lineage_count(), sim.tick()] \
 		+ "orbit distance %.2f · sunlight %.0f%%\nmean temperature %.1f° (offset %+.1f°)\nsea level %.2f · tilt %.0f° · moon: %s\nsurface %d×%d cells" % [
 			p["dist"], 100.0 * _light(p["dist"]) / 4.0, sim.mean_temperature(), sim.temp_offset(), sim.sea_level(), p["tilt"], moon, sim.width(), sim.height()]
+
+# ---------- forks: parallel timelines ----------
+
+# An exact copy of the selected world now; it runs on the same clock from here. Same seed and state,
+# so it stays identical until the player acts differently on one of them (determinism).
+func _fork() -> void:
+	if selected < 0 or planets[selected]["sim"] == null: return
+	var p: Dictionary = planets[selected]
+	var src: int = p["fork_of"] if p.has("fork_of") else selected
+	var n := 1
+	for q in planets: if q.get("fork_of", -1) == src: n += 1
+	var copy := Sim.load_bytes(p["sim"].save_bytes())
+	var i := _add_planet("%s · fork %d" % [planets[src]["name"], n], 0, p["dist"], p["size"], p["water"], p["tilt"], p["moon"], copy)
+	planets[i]["fork_of"] = src
+	planets[i]["fork_tick"] = copy.tick()
+	planets[i]["phase"] = p["phase"] + PI * (0.25 * n)  # drawn further along the same orbit
+	_select(i)
+	note.text = "Forked at tick %d. Both timelines are identical until you act differently on one." % copy.tick()
+
+func _fork_text(p: Dictionary) -> String:
+	var other := -1
+	if p.has("fork_of"): other = p["fork_of"]
+	else:
+		for k in planets.size(): if planets[k].get("fork_of", -1) == selected: other = k; break
+	if other < 0 or other >= planets.size() or planets[other]["sim"] == null: return ""
+	var a: Sim = p["sim"]
+	var b: Sim = planets[other]["sim"]
+	var same := a.hash_hex() == b.hash_hex()
+	var head := "Fork of [b]%s[/b] at tick %d" % [planets[other]["name"], p["fork_tick"]] if p.has("fork_of") else "Has a fork: [b]%s[/b]" % planets[other]["name"]
+	var cmp := "[color=#8fd19e]identical so far[/color]" if same else "[color=#f0c674]diverged[/color]: here %d creatures in %d lineages, there %d in %d" % [
+		a.creature_count(), a.lineage_count(), b.creature_count(), b.lineage_count()]
+	return head + " · " + cmp + "\n\n"
 
 func _god(what: String, amount: float) -> void:
 	if selected < 0: return
