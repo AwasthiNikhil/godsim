@@ -62,6 +62,9 @@ var status: Label
 var tabs: TabContainer
 var life: RichTextLabel
 var follow_btn: Button
+var carry_pick: OptionButton
+var carry_row: HBoxContainer
+var carry_note: Label
 var chart: Control
 var lineage_info: RichTextLabel
 var feed: RichTextLabel
@@ -142,7 +145,7 @@ func _top_bar() -> Control:
 	v3.tooltip_text = "3D terrain and bodies, or the flat map"
 	v3.toggled.connect(func(on): use_3d = on; _show_mode(); _refresh(true))
 	bar.add_child(v3)
-	bar.add_child(_button("Fit map", _fit))
+	bar.add_child(_button("Fit map", _fit_view))
 	return p
 
 func _map_area() -> Control:
@@ -194,6 +197,12 @@ func _side_panel() -> Control:
 	var row := HBoxContainer.new(); c.add_child(row)
 	follow_btn = _button("Follow", _toggle_follow); follow_btn.toggle_mode = true; row.add_child(follow_btn)
 	row.add_child(_button("Show on map", func(): _centre_on(selected)))
+	carry_row = HBoxContainer.new(); c.add_child(carry_row)  # god power: seed this lineage elsewhere
+	carry_row.add_child(_button("Carry 30 of its lineage to", _carry))
+	carry_pick = OptionButton.new(); carry_pick.size_flags_horizontal = SIZE_EXPAND_FILL; carry_row.add_child(carry_pick)
+	carry_row.visible = false
+	carry_note = Label.new(); carry_note.modulate = Color(0.55, 0.9, 0.7); carry_note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	c.add_child(carry_note)
 	life = _rich(); c.add_child(life)
 	life.text = "[color=#8a94a0]Click a creature on the map, or any #number, to read its story.\n\nFollow keeps the camera on it; when it dies the camera moves to its oldest living descendant, so you can follow a family line.[/color]"
 
@@ -369,9 +378,13 @@ func _lcol(r: int) -> Color:
 func _scale() -> float:  # map pixels per cell
 	return min(map.size.x / W, map.size.y / H) * zoom
 
-func _fit() -> void:
-	if s3d and use_3d:
+func _fit_view() -> void:  # the Fit button
+	if use_3d:
 		s3d.goal = Vector3(W / 2.0, 0, H / 2.0); s3d.dist = 70.0; s3d.pitch = -0.75; _stop_follow()
+	else:
+		_fit()
+
+func _fit() -> void:
 	zoom = 1.0
 	offset = (map.size - Vector2(W, H) * _scale()) / 2
 	map.queue_redraw()
@@ -474,8 +487,20 @@ func _on_link(m) -> void:
 		_select(int(s))
 		tabs.current_tab = 0
 
+func _carry() -> void:
+	if selected < 0 or carry_pick.selected < 0: return
+	carry_note.text = clock.carry(sim, sim.lineage_of(selected), carry_pick.get_item_id(carry_pick.selected), 30)
+
 func _select(n: int) -> void:
 	selected = n
+	carry_note.text = ""
+	if clock:
+		var keep := carry_pick.get_item_id(carry_pick.selected) if carry_pick.selected >= 0 else -1
+		carry_pick.clear()
+		for w in clock.world_names(sim): carry_pick.add_item(w[1], w[0])
+		carry_row.visible = carry_pick.item_count > 0
+		var k := carry_pick.get_item_index(keep) if keep >= 0 else -1
+		if k >= 0: carry_pick.select(k)
 	family = sim.family(n)
 	life.text = _life_text(n)
 	map.queue_redraw()

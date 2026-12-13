@@ -68,6 +68,12 @@ pub enum Event {
         tick: u64,
         seq: u32,
     },
+    /// A creature brought in by the player (`ActionKind::Introduce`), founding or joining `root`.
+    Arrival {
+        tick: u64,
+        id: EntityId,
+        root: u32,
+    },
 }
 
 /// Habitat attribution (design §3): births per founder lineage per habitat class.

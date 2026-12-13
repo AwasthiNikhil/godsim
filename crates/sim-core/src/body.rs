@@ -441,3 +441,96 @@ impl BodyGraph {
         g
     }
 }
+
+/// A body plan the player designs (species creator). `scale` ~0.6–2 sets overall size.
+/// Every part is ordinary genome, so the species mutates and evolves like any other. [Provisional]
+pub struct Design {
+    pub legs: bool,
+    pub fins: bool,
+    pub shell: bool,
+    pub hunter: bool,
+    pub scale: Fx,
+}
+
+impl BodyGraph {
+    pub fn designed(d: &Design, sat: &mut Sat) -> BodyGraph {
+        let s = |v: Fx, sat: &mut Sat| sat.mul(v, d.scale);
+        let node = |function, length: Fx, width: Fx| Node {
+            function,
+            length,
+            width,
+            recursion_limit: 1,
+        };
+        let edge = |from: u8, to: u8, position: Fx, angle: i32, mirror: bool| Edge {
+            from,
+            to,
+            position,
+            angle: Fx::from_int(angle),
+            repeat: 1,
+            mirror,
+        };
+        let mut nodes = vec![node(
+            Function::Core,
+            s(Fx::ratio(16, 10), sat),
+            Fx::ratio(45, 100),
+        )];
+        let mouth_len = if d.hunter {
+            Fx::ratio(7, 10)
+        } else {
+            Fx::ratio(35, 100)
+        };
+        nodes.push(node(Function::Mouth, s(mouth_len, sat), Fx::ratio(6, 10)));
+        nodes.push(node(
+            Function::Sensor,
+            s(Fx::ratio(3, 10), sat),
+            Fx::ratio(3, 10),
+        ));
+        let mut edges = vec![edge(0, 1, Fx::ONE, 0, false), edge(1, 2, Fx::ONE, 35, true)];
+        // The shell trails behind the core (placed before legs and fins, so it is never the part
+        // the overlap test drops; a tail fin then gives way to it).
+        if d.shell {
+            nodes.push(node(Function::Shell, s(Fx::ONE, sat), Fx::ratio(6, 10)));
+            let sh = (nodes.len() - 1) as u8;
+            edges.push(edge(0, sh, Fx::ZERO, 180, false));
+        }
+        // Walkers: two pairs of legs. Amphibians: legs at front and back, a pair of fins between them.
+        // Swimmers: side fins and a tail fin. (Placed so the overlap test keeps every part.)
+        let both = d.legs && d.fins;
+        if d.legs {
+            let len = if both {
+                Fx::ratio(4, 10)
+            } else {
+                Fx::ratio(5, 10)
+            };
+            nodes.push(node(Function::Limb, s(len, sat), Fx::ratio(18, 100)));
+            let l = (nodes.len() - 1) as u8;
+            let (back, front, a) = if both {
+                (Fx::ratio(15, 100), Fx::ratio(85, 100), (90, 90))
+            } else {
+                (Fx::ratio(25, 100), Fx::ratio(75, 100), (100, 80))
+            };
+            edges.push(edge(0, l, back, a.0, true));
+            edges.push(edge(0, l, front, a.1, true));
+        }
+        if d.fins {
+            let len = if both {
+                Fx::ratio(45, 100)
+            } else {
+                Fx::ratio(5, 10)
+            };
+            nodes.push(node(Function::Fin, s(len, sat), Fx::ratio(35, 100)));
+            let f = (nodes.len() - 1) as u8;
+            if both {
+                edges.push(edge(0, f, Fx::ratio(5, 10), 90, true));
+            } else {
+                edges.push(edge(0, f, Fx::ratio(55, 100), 120, true));
+                edges.push(edge(0, f, Fx::ZERO, 180, false));
+            }
+        }
+        BodyGraph {
+            nodes,
+            edges,
+            root: 0,
+        }
+    }
+}

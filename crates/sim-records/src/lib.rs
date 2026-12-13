@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS lineage_samples (
   tick INTEGER, lineage INTEGER, count INTEGER, cells INTEGER, size REAL, diet REAL, land REAL, water REAL,
   defence REAL, lifespan REAL, repro REAL, temp_opt REAL, PRIMARY KEY (tick, lineage));
 CREATE TABLE IF NOT EXISTS actions (row INTEGER PRIMARY KEY, tick INTEGER, seq INTEGER);
+CREATE TABLE IF NOT EXISTS arrivals (lineage INTEGER PRIMARY KEY, tick INTEGER);
 ";
 
 const DEATH_COLS: &str = "row, tick, age, cause, killer_lineage, killer_size, attack_chance, habitat, \
@@ -269,6 +270,12 @@ impl Recorder {
                     }
                     Event::ActionApplied { tick, seq } => {
                         act.execute(params![tick, seq])?;
+                    }
+                    Event::Arrival { tick, root, .. } => {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO arrivals VALUES (?1, ?2)",
+                            params![root, tick],
+                        )?;
                     }
                     Event::Birth { .. } => {}
                 }
@@ -495,6 +502,15 @@ fn extinction(tx: &rusqlite::Transaction, tick: u64, lineage: u32) -> rusqlite::
     )?;
     let fact = tx.last_insert_rowid();
     let mut links = extinction_links(&deaths, tick);
+    // A lineage the player brought in: its arrival is a root cause, whenever it was.
+    // ponytail: cites the first action of that tick; give actions a lineage column if ticks get busy.
+    if let Ok((t, row)) = tx.query_row(
+        "SELECT a.tick, (SELECT row FROM actions WHERE tick = a.tick ORDER BY row LIMIT 1) FROM arrivals a WHERE lineage = ?1",
+        params![lineage],
+        |r| Ok((r.get::<_, u64>(0)?, r.get::<_, i64>(1)?)),
+    ) {
+        links.push(Link::new(CauseKind::Player, format!("you brought this lineage in at tick {t}"), vec![Cite::Action(row)]));
+    }
     // Player actions in the same stretch of time are always shown as possible root causes.
     let mut aq =
         tx.prepare_cached("SELECT row, tick FROM actions WHERE tick >= ?1 AND tick <= ?2")?;

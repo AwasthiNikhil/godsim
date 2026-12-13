@@ -177,3 +177,85 @@ fn save_and_reload_cannot_matter() {
     }
     assert!(World::load(b"not a save").is_err());
 }
+
+/// Introducing a designed species goes through the log: it is deterministic, survives save/reload,
+/// and every designed body grows.
+#[test]
+fn introduced_species_are_deterministic_and_grow() {
+    use sim_core::abilities::Abilities;
+    use sim_core::body::{BodyGraph, Design};
+    use sim_core::fixed::Sat;
+    use sim_core::genome::Genome;
+    use sim_core::input::Arrival;
+    use sim_core::spatial::Pos;
+    let mut sat = Sat::default();
+    let mut genomes = Vec::new();
+    for (legs, fins) in [(true, false), (false, true), (true, true)] {
+        for shell in [false, true] {
+            for hunter in [false, true] {
+                let d = Design {
+                    legs,
+                    fins,
+                    shell,
+                    hunter,
+                    scale: Fx::ONE,
+                };
+                let g = Genome::designed(
+                    if hunter {
+                        Fx::ratio(6, 10)
+                    } else {
+                        Fx::ratio(5, 100)
+                    },
+                    Fx::from_int(12),
+                    BodyGraph::designed(&d, &mut sat),
+                );
+                let a = Abilities::of(&g, Fx::ONE, &mut sat).expect("designed body grows");
+                if legs {
+                    assert!(a.land_speed > Fx::ratio(2, 10), "legs walk");
+                }
+                if fins {
+                    assert!(a.water_speed > Fx::ratio(2, 10), "fins swim");
+                }
+                if shell {
+                    assert!(a.defence > Fx::ZERO, "shell defends");
+                }
+                if hunter {
+                    assert!(a.max_prey_size > Fx::ZERO, "hunter can eat prey");
+                }
+                genomes.push(g);
+            }
+        }
+    }
+    let run = |reload: bool| {
+        let mut w = World::new(
+            3,
+            small(),
+            SimParams {
+                bodies: BodyMode::On,
+                ..SimParams::default()
+            },
+        );
+        w.advance(20);
+        let arrivals = genomes
+            .iter()
+            .enumerate()
+            .map(|(i, g)| Arrival {
+                genome: g.clone(),
+                pos: Pos {
+                    x: Fx::from_int(i as i32),
+                    y: Fx::from_int(5),
+                },
+            })
+            .collect();
+        let root = w.introduce(arrivals);
+        assert_eq!(root, small().founders);
+        w.advance(1);
+        assert!(w.creatures().iter().filter(|c| c.root == root).count() > 0);
+        if reload {
+            w = World::load(&w.save()).unwrap();
+        }
+        w.advance(200);
+        w.state_hash()
+    };
+    assert_eq!(run(false), run(true));
+}

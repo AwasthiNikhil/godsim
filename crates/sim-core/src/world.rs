@@ -17,7 +17,7 @@ use crate::spatial::{Grid, Pos};
 
 const SAVE_MAGIC: [u8; 8] = *b"GODSIM\0\x01";
 /// Bump when any saved struct changes shape.
-pub const SAVE_FORMAT: u32 = 2;
+pub const SAVE_FORMAT: u32 = 3;
 
 fn abilities(g: &Genome, params: &SimParams, scale: Fx, sat: &mut Sat) -> Option<Abilities> {
     if params.bodies == BodyMode::Neutral {
@@ -122,6 +122,15 @@ impl World {
         }
     }
 
+    /// Record a group of creatures to bring in at the next tick, as one new lineage. Returns its root
+    /// (lineage number). Founders use 0..founders; introductions number on from there.
+    pub fn introduce(&mut self, arrivals: Vec<crate::input::Arrival>) -> u32 {
+        let root = self.config.founders + self.input.batch_count();
+        let batch = self.input.add_batch(arrivals);
+        self.submit_action(ActionKind::Introduce { batch, root });
+        root
+    }
+
     /// Record: stamp the action with the next tick to run. Nothing changes until `advance`.
     pub fn submit_action(&mut self, kind: ActionKind) {
         self.input.push(
@@ -213,6 +222,29 @@ impl World {
                     self.env.temp_offset = sat.add(self.env.temp_offset, v)
                 }
                 ActionKind::WaterLevel(v) => self.env.water_level = v,
+                ActionKind::Introduce { batch, root } => {
+                    for (i, a) in self.input.batch(batch).iter().enumerate() {
+                        let Some(abilities) = abilities(&a.genome, &self.params, scale, sat) else {
+                            continue; // body does not grow
+                        };
+                        let id = EntityId::introduced(batch, i as u32);
+                        self.creatures.push(Creature {
+                            id,
+                            parent: None,
+                            root,
+                            depth: 0,
+                            birth_tick: t,
+                            age: 0,
+                            pos: grid.normalise(a.pos),
+                            energy: a.genome.repro_energy,
+                            next_child: 0,
+                            genome: a.genome.clone(),
+                            abilities,
+                        });
+                        self.events.push(Event::Arrival { tick: t, id, root });
+                    }
+                    self.creatures.sort_by_key(|c| c.id);
+                }
             }
             self.events.push(Event::ActionApplied {
                 tick: t,

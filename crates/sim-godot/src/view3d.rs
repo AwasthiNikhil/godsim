@@ -59,7 +59,11 @@ pub fn sea_now(w: &World) -> f32 {
 
 fn body_parts(c: &sim_core::creature::Creature) -> Vec<P> {
     let mut sat = Sat::default();
-    let tree = c.genome.body.as_ref().and_then(|b| grow(b, &GrowthLimits::default(), &mut sat));
+    let tree = c
+        .genome
+        .body
+        .as_ref()
+        .and_then(|b| grow(b, &GrowthLimits::default(), &mut sat));
     let mut ps: Vec<P> = match tree {
         Some(t) => t
             .parts
@@ -80,7 +84,14 @@ fn body_parts(c: &sim_core::creature::Creature) -> Vec<P> {
                 w: f(p.width),
             })
             .collect(),
-        None => vec![P { func: 0, x: -0.5, y: 0.0, a: 0.0, len: 1.0, w: 0.6 }],
+        None => vec![P {
+            func: 0,
+            x: -0.5,
+            y: 0.0,
+            a: 0.0,
+            len: 1.0,
+            w: 0.6,
+        }],
     };
     // Normalise to span ~1, centred on the parts' mean.
     let (mut cx, mut cy) = (0.0, 0.0);
@@ -93,7 +104,10 @@ fn body_parts(c: &sim_core::creature::Creature) -> Vec<P> {
     let mut r: f32 = 0.01;
     for p in &ps {
         for t in [0.0, 1.0] {
-            let (x, y) = (p.x + p.a.cos() * p.len * t - cx, p.y + p.a.sin() * p.len * t - cy);
+            let (x, y) = (
+                p.x + p.a.cos() * p.len * t - cx,
+                p.y + p.a.sin() * p.len * t - cy,
+            );
             r = r.max((x * x + y * y).sqrt());
         }
     }
@@ -118,7 +132,11 @@ fn norm(a: V3) -> V3 {
     mul(a, 1.0 / l)
 }
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// Godot MultiMesh buffer entry: 3×4 transform (rows) + RGBA.
@@ -132,12 +150,18 @@ fn push(buf: &mut Vec<f32>, c0: V3, c1: V3, c2: V3, o: V3, col: [f32; 4]) {
 impl View3d {
     /// Instance buffers per kind, and each creature's display position (same order as `creatures()`).
     /// `colours`: RGBA per creature in that order.
-    pub fn build(&mut self, w: &World, heights: &[f32], colours: &[[f32; 4]]) -> (Vec<Vec<f32>>, Vec<V3>) {
+    pub fn build(
+        &mut self,
+        w: &World,
+        heights: &[f32],
+        colours: &[[f32; 4]],
+    ) -> (Vec<Vec<f32>>, Vec<V3>) {
         let (gw, gh) = (w.grid().width() as usize, w.grid().height() as usize);
         let sea = sea_now(w);
         let mut bufs: Vec<Vec<f32>> = vec![Vec::new(); KINDS];
         let mut pos = Vec::with_capacity(w.creatures().len());
-        let alive: std::collections::HashSet<EntityId> = w.creatures().iter().map(|c| c.id).collect();
+        let alive: std::collections::HashSet<EntityId> =
+            w.creatures().iter().map(|c| c.id).collect();
         self.parts.retain(|id, _| alive.contains(id));
         self.last.retain(|id, _| alive.contains(id));
         for (i, c) in w.creatures().iter().enumerate() {
@@ -151,7 +175,11 @@ impl View3d {
                         dx += gw as f32;
                     }
                     let dy = y - py;
-                    if dx * dx + dy * dy > 1e-4 { dy.atan2(dx) } else { ph }
+                    if dx * dx + dy * dy > 1e-4 {
+                        dy.atan2(dx)
+                    } else {
+                        ph
+                    }
                 }
                 None => (c.id.to_bits() % 628) as f32 / 100.0,
             };
@@ -161,14 +189,23 @@ impl View3d {
             let span = 0.35 + 0.16 * size; // body length in cells
             let ground = bilinear(heights, gw, gh, x, y);
             let swim = ground < sea;
-            let base_y = if swim { (sea * HS - 0.12 - span * 0.2).max(ground * HS + span * 0.3) } else { ground * HS + span * 0.32 };
+            let base_y = if swim {
+                (sea * HS - 0.12 - span * 0.2).max(ground * HS + span * 0.3)
+            } else {
+                ground * HS + span * 0.32
+            };
             let o: V3 = [x, base_y, gh as f32 - y];
             pos.push(o);
             // Sim axes (x east, y north) → 3D (X east, Z south).
             let fw: V3 = [head.cos(), 0.0, -head.sin()];
             let up: V3 = [0.0, 1.0, 0.0];
             let lat = cross(up, fw); // body +y
-            let to_w = |bx: f32, by: f32, bz: f32| add(add(mul(fw, bx * span), mul(lat, by * span)), mul(up, bz * span));
+            let to_w = |bx: f32, by: f32, bz: f32| {
+                add(
+                    add(mul(fw, bx * span), mul(lat, by * span)),
+                    mul(up, bz * span),
+                )
+            };
             let col = colours.get(i).copied().unwrap_or([0.7, 0.7, 0.7, 1.0]);
             let hunter = c.genome.diet >= HUNTER_DIET;
             for p in parts.iter() {
@@ -202,24 +239,61 @@ impl View3d {
                         let l = p.len.max(0.15) * span;
                         let start = add(o, to_w(p.x, p.y, 0.0));
                         let dark = [col[0] * 0.6, col[1] * 0.6, col[2] * 0.6, 1.0];
-                        push(&mut bufs[1], mul(side, wd * span * 0.6), mul(dir, l), mul(back, wd * span * 0.6), add(start, mul(dir, l / 2.0)), dark);
+                        push(
+                            &mut bufs[1],
+                            mul(side, wd * span * 0.6),
+                            mul(dir, l),
+                            mul(back, wd * span * 0.6),
+                            add(start, mul(dir, l / 2.0)),
+                            dark,
+                        );
                     }
                     2 => {
                         let dir = norm(to_w(d2.0, d2.1, 0.0));
                         let side = norm(cross(up, dir));
-                        let light = [col[0] * 0.8 + 0.12, col[1] * 0.8 + 0.12, col[2] * 0.8 + 0.12, 1.0];
-                        push(&mut bufs[2], mul(dir, p.len * span * 0.8), mul(up, 0.025 * span), mul(side, wd * span * 0.7), add(o, to_w(mid.0, mid.1, 0.0)), light);
+                        let light = [
+                            col[0] * 0.8 + 0.12,
+                            col[1] * 0.8 + 0.12,
+                            col[2] * 0.8 + 0.12,
+                            1.0,
+                        ];
+                        push(
+                            &mut bufs[2],
+                            mul(dir, p.len * span * 0.8),
+                            mul(up, 0.025 * span),
+                            mul(side, wd * span * 0.7),
+                            add(o, to_w(mid.0, mid.1, 0.0)),
+                            light,
+                        );
                     }
                     3 => {
                         let dir = norm(to_w(d2.0, d2.1, 0.0));
                         let side = norm(cross(up, dir));
-                        let jaw = if hunter { [0.95, 0.2, 0.15, 1.0] } else { [0.9, 0.8, 0.6, 1.0] };
-                        push(&mut bufs[3], mul(side, wd * span * 0.7), mul(dir, p.len.max(0.1) * span * 0.8), mul(up, wd * span * 0.6), add(o, to_w(mid.0, mid.1, 0.0)), jaw);
+                        let jaw = if hunter {
+                            [0.95, 0.2, 0.15, 1.0]
+                        } else {
+                            [0.9, 0.8, 0.6, 1.0]
+                        };
+                        push(
+                            &mut bufs[3],
+                            mul(side, wd * span * 0.7),
+                            mul(dir, p.len.max(0.1) * span * 0.8),
+                            mul(up, wd * span * 0.6),
+                            add(o, to_w(mid.0, mid.1, 0.0)),
+                            jaw,
+                        );
                     }
                     _ => {
                         let tip = add(o, to_w(p.x + d2.0 * p.len, p.y + d2.1 * p.len, 0.15));
                         let r = (0.07 * span).max(0.03);
-                        push(&mut bufs[4], [r, 0.0, 0.0], [0.0, r, 0.0], [0.0, 0.0, r], tip, [0.97, 0.97, 0.9, 1.0]);
+                        push(
+                            &mut bufs[4],
+                            [r, 0.0, 0.0],
+                            [0.0, r, 0.0],
+                            [0.0, 0.0, r],
+                            tip,
+                            [0.97, 0.97, 0.9, 1.0],
+                        );
                     }
                 }
             }

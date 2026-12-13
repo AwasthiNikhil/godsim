@@ -69,6 +69,10 @@ impl EntityId {
     pub fn founder(index: u32) -> EntityId {
         Self::tagged(Kind::Creature, 0, index as u64, 0)
     }
+    /// The i-th creature of introduction batch `batch` (player-made or carried in).
+    pub fn introduced(batch: u32, i: u32) -> EntityId {
+        Self::tagged(Kind::Creature, 1, batch as u64, i as u64 + 1)
+    }
     /// The n-th reproduction attempt of `parent` (every attempt uses a number, born or not).
     pub fn child(parent: EntityId, n: u32) -> EntityId {
         let p = parent.0;

@@ -32,6 +32,15 @@ var list_box: VBoxContainer
 var info: RichTextLabel
 var god_box: VBoxContainer
 var seed_btn: Button
+var species_btn: Button
+var note: Label
+var species: PanelContainer
+var s_body: OptionButton
+var s_shell: CheckBox
+var s_diet: OptionButton
+var s_size: HSlider
+var s_temp: HSlider
+var s_count: HSlider
 var creator: PanelContainer
 var c_name: LineEdit
 var c_dist: HSlider
@@ -99,7 +108,7 @@ func _warmth(d: float) -> float: return 150.0 * (1.0 / sqrt(d) - 1.0)
 func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float) -> int:
 	var dims: Vector2i = [Vector2i(64, 32), Vector2i(96, 48), Vector2i(128, 64)][size]
 	# Kepler: a year lasts d^1.5 Terra years, and the planet's seasons use that same year.
-	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))))
+	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))), -1)
 	var pivot := Node3D.new(); add_child(pivot)
 	var globe := MeshInstance3D.new()
 	var r: float = [2.4, 3.2, 4.0][size]
@@ -207,9 +216,15 @@ func _build_ui() -> void:
 	god_box.add_child(open)
 	seed_btn = _button("Seed life on this moon", _seed_moon); seed_btn.custom_minimum_size.y = 44
 	rv.add_child(seed_btn)
+	species_btn = _button("Create a species…", _open_species); species_btn.custom_minimum_size.y = 40
+	rv.add_child(species_btn)
+	note = Label.new(); note.autowrap_mode = TextServer.AUTOWRAP_WORD; note.modulate = Color(0.55, 0.9, 0.7)
+	note.custom_minimum_size.x = 340
+	rv.add_child(note)
 	ui.add_child(right)
 
 	_build_creator()
+	_build_species()
 
 func _button(t: String, f: Callable) -> Button:
 	var b := Button.new(); b.text = t; b.pressed.connect(f); return b
@@ -285,18 +300,83 @@ func _select(i: int) -> void:
 	var barren: bool = i >= 0 and planets[i]["sim"] == null
 	god_box.visible = i >= 0 and not barren
 	seed_btn.visible = barren
+	species_btn.visible = i >= 0
+	note.text = ""
 	_info()
 
 # A moon becomes a small world: its planet's sunlight, colder, little water, no tides of its own.
 func _seed_moon() -> void:
-	var p: Dictionary = planets[selected]
+	_moon_world(selected, -1)
+	_select(selected)
+
+# `founders` -1 = random life; 0 = an empty world, ready for a designed or carried species.
+func _moon_world(i: int, founders: int) -> void:
+	var p: Dictionary = planets[i]
 	var host: Dictionary = planets[p["moon_of"]]
 	var d: float = p["dist"]
 	p["sim"] = Sim.create_planet(randi() % 1000000 + 1, 64, 32, _light(d), _warmth(d) - 20.0, p["tilt"], 0.0, p["water"],
-		host["sim"].year_ticks())
+		host["sim"].year_ticks(), founders)
 	p["mat"].albedo_color = Color.WHITE
 	_update_texture(p)
+
+# ---------- species powers ----------
+
+func world_names(except: Sim) -> Array:  # [[index, name], ...] for the carry menu
+	var out := []
+	for i in planets.size():
+		if planets[i]["sim"] != except: out.append([i, planets[i]["name"] + ("" if planets[i]["sim"] else " (barren)")])
+	return out
+
+# Carry `count` living members of a lineage to world `dest`. Copies: the source keeps its own.
+func carry(from: Sim, lineage: int, dest: int, count: int) -> String:
+	var p: Dictionary = planets[dest]
+	if p["sim"] == null: _moon_world(dest, 0)
+	var root: int = p["sim"].carry_from(from, lineage, count)
+	if root < 0: return "Lineage %d has no living members to carry." % lineage
 	_select(selected)
+	return "Carried %d of lineage %d to %s. There they found lineage %d (arrives next tick)." % [min(count, from.lineage_size(lineage)), lineage, p["name"], root]
+
+func _open_species() -> void:
+	if selected < 0: return
+	var sim: Sim = planets[selected]["sim"]
+	s_temp.value = round(sim.mean_temperature()) if sim else -15.0
+	species.show()
+
+func _release_species() -> void:
+	var p: Dictionary = planets[selected]
+	if p["sim"] == null: _moon_world(selected, 0)
+	var diet: float = [0.05, 0.2, 0.45][s_diet.selected]
+	var root: int = p["sim"].design_species(s_body.selected != 1, s_body.selected != 0, s_shell.button_pressed, diet,
+		s_size.value, s_temp.value, int(s_count.value))
+	species.hide()
+	_select(selected)
+	note.text = "Released %d of your species on %s as lineage %d. It evolves from here like any other life." % [int(s_count.value), p["name"], root]
+
+func _build_species() -> void:
+	species = PanelContainer.new(); species.set_anchors_preset(Control.PRESET_CENTER)
+	species.grow_horizontal = Control.GROW_DIRECTION_BOTH; species.grow_vertical = Control.GROW_DIRECTION_BOTH
+	species.custom_minimum_size = Vector2(500, 0); species.hide()
+	var v := VBoxContainer.new(); species.add_child(v)
+	var t := Label.new(); t.text = "Create a species"; t.add_theme_font_size_override("font_size", 20); v.add_child(t)
+	s_body = OptionButton.new()
+	for x in ["Walker (legs)", "Swimmer (fins)", "Amphibian (legs and fins)"]: s_body.add_item(x)
+	v.add_child(_row("Body", s_body))
+	s_shell = CheckBox.new(); s_shell.text = "armoured shell (harder to eat, slower)"; v.add_child(_row("Armour", s_shell))
+	s_diet = OptionButton.new()
+	for x in ["Plant eater", "Omnivore", "Hunter (eats smaller animals)"]: s_diet.add_item(x)
+	v.add_child(_row("Diet", s_diet))
+	s_size = _slider(0.5, 2.0, 0.1, 1.0); v.add_child(_row("Body size", s_size))
+	s_temp = _slider(-20.0, 35.0, 1.0, 10.0); v.add_child(_row("Liked temperature", s_temp))
+	s_count = _slider(10, 200, 10, 40); v.add_child(_row("How many", s_count))
+	var hint := Label.new(); hint.modulate = Color(0.75, 0.8, 0.85); hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hint.text = "They appear together where their body and liked temperature suit best. Their genes then mutate and evolve like everyone else's."
+	v.add_child(hint)
+	var update := func(_v = null): hint.text = "%d creatures, size %.1f, liking %.0f°. They appear together where their body and liked temperature suit best, then mutate and evolve like everyone else." % [int(s_count.value), s_size.value, s_temp.value]
+	for sl in [s_size, s_temp, s_count]: sl.value_changed.connect(update)
+	var hb := HBoxContainer.new(); v.add_child(hb)
+	hb.add_child(_button("Release", _release_species))
+	hb.add_child(_button("Cancel", func(): species.hide()))
+	ui.add_child(species)
 
 func _info() -> void:
 	if selected < 0:

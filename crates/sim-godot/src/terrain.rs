@@ -12,12 +12,20 @@ fn f(v: Fx) -> f32 {
 type Rgb = [f32; 3];
 
 fn hex(c: u32) -> Rgb {
-    [((c >> 16) & 255) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32]
+    [
+        ((c >> 16) & 255) as f32,
+        ((c >> 8) & 255) as f32,
+        (c & 255) as f32,
+    ]
 }
 
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// Fixed per-pixel value noise in [-1, 1] (display only, the same every frame).
@@ -34,7 +42,12 @@ fn smooth_noise(x: f32, y: f32, period: u32) -> f32 {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let (ix, iy) = (x0 as i64, y0 as i64);
-    let n = |dx: i64, dy: i64| noise(((ix + dx).rem_euclid(period as i64)) as u32, (iy + dy).max(0) as u32);
+    let n = |dx: i64, dy: i64| {
+        noise(
+            ((ix + dx).rem_euclid(period as i64)) as u32,
+            (iy + dy).max(0) as u32,
+        )
+    };
     let a = n(0, 0) + (n(1, 0) - n(0, 0)) * fx;
     let b = n(0, 1) + (n(1, 1) - n(0, 1)) * fx;
     a + (b - a) * fy
@@ -93,7 +106,11 @@ pub fn render(w: &World, k: usize, dots: bool) -> Vec<u8> {
         let cy = gh as f32 - (py as f32 + 0.5) * step - 0.5;
         for px in 0..pw {
             let cx = (px as f32 + 0.5) * step - 0.5;
-            let n = smooth_noise(px as f32 / k as f32 * 3.0, py as f32 / k as f32 * 3.0, (gw * 3) as u32) * 0.018
+            let n = smooth_noise(
+                px as f32 / k as f32 * 3.0,
+                py as f32 / k as f32 * 3.0,
+                (gw * 3) as u32,
+            ) * 0.018
                 + noise(px as u32, py as u32) * 0.003;
             let h = hf.at(cx, cy) + n;
             let t = tf.at(cx, cy) + n * 80.0;
@@ -111,13 +128,29 @@ pub fn render(w: &World, k: usize, dots: bool) -> Vec<u8> {
                 let e = h - sea;
                 let base = if e < 0.012 {
                     // Beach; the band the tide uncovers is wet.
-                    if h < f(env.water_level) + 0.06 && env.tide.raw() != 0 { wet_sand } else { sand }
+                    if h < f(env.water_level) + 0.06 && env.tide.raw() != 0 {
+                        wet_sand
+                    } else {
+                        sand
+                    }
                 } else {
                     let veg = mix(dry, lush, pl.powf(0.7));
-                    let warm = if t > 28.0 { mix(veg, desert, (t - 28.0) / 10.0 * (1.0 - pl)) } else { veg };
-                    let cold = if t < 2.0 { mix(warm, tundra, (2.0 - t) / 8.0) } else { warm };
+                    let warm = if t > 28.0 {
+                        mix(veg, desert, (t - 28.0) / 10.0 * (1.0 - pl))
+                    } else {
+                        veg
+                    };
+                    let cold = if t < 2.0 {
+                        mix(warm, tundra, (2.0 - t) / 8.0)
+                    } else {
+                        warm
+                    };
                     let high = mix(cold, rock, (h - 0.68) / 0.12);
-                    if t < -8.0 { mix(high, snow, (-8.0 - t) / 6.0) } else { high }
+                    if t < -8.0 {
+                        mix(high, snow, (-8.0 - t) / 6.0)
+                    } else {
+                        high
+                    }
                 };
                 // Hill shading: light from the north-west.
                 let dx = hf.at(cx + 0.5, cy) - hf.at(cx - 0.5, cy);
@@ -135,7 +168,11 @@ pub fn render(w: &World, k: usize, dots: bool) -> Vec<u8> {
         for c in w.creatures() {
             let x = ((f(c.pos.x) * k as f32) as usize).min(pw - 1);
             let y = (((gh as f32 - f(c.pos.y)) * k as f32) as usize).min(ph - 1);
-            let col = if c.genome.diet >= sim_core::abilities::HUNTER_DIET { [255, 70, 50] } else { [255, 244, 200] };
+            let col = if c.genome.diet >= sim_core::abilities::HUNTER_DIET {
+                [255, 70, 50]
+            } else {
+                [255, 244, 200]
+            };
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (xx, yy) = ((x + dx) % pw, (y + dy).min(ph - 1));
                 out[(yy * pw + xx) * 3..][..3].copy_from_slice(&col);

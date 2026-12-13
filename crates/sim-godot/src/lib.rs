@@ -9,6 +9,7 @@ use sim_core::{ActionKind, BodyMode, InitialWorldConfig, Moon, SimParams, World}
 use sim_records::{Answer, CauseKind, Recorder};
 use std::collections::{HashMap, VecDeque};
 
+mod species;
 mod terrain;
 mod view3d;
 
@@ -43,6 +44,7 @@ struct Life {
     children: Vec<u32>,
     kills: Vec<(u64, u32, u32)>, // tick, victim, victim lineage
     death: Option<String>,
+    arrived: bool, // brought in by the player
 }
 
 #[derive(GodotClass)]
@@ -95,8 +97,10 @@ fn answer_bbcode(a: &Answer) -> String {
         };
         s += &format!("\n[color={colour}]{}[/color]  {}", l.kind.word(), l.text);
     }
-    s += &format!("\n[color=#8a94a0]Recorded: every line cites {} record(s) in the history.[/color]",
-        a.links.iter().map(|l| l.cites.len()).sum::<usize>());
+    s += &format!(
+        "\n[color=#8a94a0]Recorded: every line cites {} record(s) in the history.[/color]",
+        a.links.iter().map(|l| l.cites.len()).sum::<usize>()
+    );
     s
 }
 
@@ -104,7 +108,14 @@ impl Sim {
     fn wrap(world: World) -> Sim {
         let living: Vec<Creature> = world.creatures().to_vec();
         let rec = Recorder::open(":memory:", &world).expect("in-memory records");
-        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new(), rec, v3: Default::default() };
+        let mut sim = Sim {
+            world,
+            names: HashMap::new(),
+            lives: Vec::new(),
+            feed: VecDeque::new(),
+            rec,
+            v3: Default::default(),
+        };
         for c in &living {
             sim.see(c, None);
         }
@@ -115,7 +126,10 @@ impl Sim {
         let next = self.names.len() as u32;
         let n = *self.names.entry(id).or_insert(next);
         if n == next {
-            self.lives.push(Life { id: Some(id), ..Life::default() }); // `lives` is indexed by name
+            self.lives.push(Life {
+                id: Some(id),
+                ..Life::default()
+            }); // `lives` is indexed by name
         }
         n
     }
@@ -212,6 +226,13 @@ impl Sim {
                     self.feed.truncate(FEED_LINES);
                 }
                 Event::ActionApplied { .. } => {}
+                Event::Arrival { id, .. } => {
+                    if let Some(c) = born.get(&id) {
+                        self.see(c, None);
+                        let n = self.name(id) as usize;
+                        self.lives[n].arrived = true;
+                    }
+                }
             }
         }
     }
@@ -250,20 +271,32 @@ impl Sim {
         moon_mass: f64,
         water_level: f64,
         year_ticks: i64,
+        founders: i64,
     ) -> Gd<Sim> {
         let fx = |v: f64| Fx::from_raw((v * 65536.0).round() as i64);
         let (width, height) = (width as u32, height as u32);
         let cfg = InitialWorldConfig {
             width,
             height,
-            founders: (width * height / 8).max(50),
+            founders: if founders < 0 {
+                (width * height / 8).max(50)
+            } else {
+                founders as u32
+            },
             star_energy: fx(star_energy),
             base_temp_offset: fx(temp_offset),
             axial_tilt_deg: fx(tilt_deg),
-            moon: (moon_mass > 0.0).then(|| Moon { mass: fx(moon_mass), distance: Fx::ONE }),
+            moon: (moon_mass > 0.0).then(|| Moon {
+                mass: fx(moon_mass),
+                distance: Fx::ONE,
+            }),
             water_level: fx(water_level),
         };
-        let params = SimParams { bodies: BodyMode::On, year_ticks: year_ticks.max(40) as u64, ..SimParams::default() };
+        let params = SimParams {
+            bodies: BodyMode::On,
+            year_ticks: year_ticks.max(40) as u64,
+            ..SimParams::default()
+        };
         Gd::from_object(Sim::wrap(World::new(seed as u64, cfg, params)))
     }
 
@@ -271,13 +304,19 @@ impl Sim {
     /// the input log, so it is part of history and a possible cause in Why? answers.
     #[func]
     fn heat(&mut self, degrees: f64) {
-        self.world.submit_action(ActionKind::TemperatureOffset(Fx::from_raw((degrees * 65536.0).round() as i64)));
+        self.world
+            .submit_action(ActionKind::TemperatureOffset(Fx::from_raw(
+                (degrees * 65536.0).round() as i64,
+            )));
     }
 
     /// God action: set the sea level (terrain height units, 0–1), from the next tick. Recorded likewise.
     #[func]
     fn set_sea(&mut self, level: f64) {
-        self.world.submit_action(ActionKind::WaterLevel(Fx::from_raw((level.clamp(0.0, 1.0) * 65536.0).round() as i64)));
+        self.world
+            .submit_action(ActionKind::WaterLevel(Fx::from_raw(
+                (level.clamp(0.0, 1.0) * 65536.0).round() as i64,
+            )));
     }
 
     #[func]
@@ -313,6 +352,60 @@ impl Sim {
         PackedByteArray::from(terrain::render(&self.world, k.max(1) as usize, dots))
     }
 
+    /// God power: a species the player designed, `count` of them placed together where the body and
+    /// the liked temperature suit. Returns the new lineage number. Recorded in the input log.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn design_species(
+        &mut self,
+        legs: bool,
+        fins: bool,
+        shell: bool,
+        diet: f64,
+        scale: f64,
+        temp_opt: f64,
+        count: i64,
+    ) -> i64 {
+        let g = species::designed(legs, fins, shell, diet, scale, temp_opt);
+        let list = species::arrivals(&self.world, vec![g; count.clamp(1, 500) as usize], 1);
+        self.world.introduce(list) as i64
+    }
+
+    /// God power: carry up to `count` living members of `lineage` from another world into this one
+    /// (copies: the source keeps its own). Returns the new lineage number here, or -1 if none live.
+    #[func]
+    fn carry_from(&mut self, from: Gd<Sim>, lineage: i64, count: i64) -> i64 {
+        let genomes: Vec<sim_core::genome::Genome> = {
+            let src = from.bind();
+            let members: Vec<&Creature> = src
+                .world
+                .creatures()
+                .iter()
+                .filter(|c| c.root as i64 == lineage)
+                .collect();
+            let n = members.len();
+            let k = (count.max(1) as usize).min(n);
+            (0..k)
+                .map(|i| members[i * n / k.max(1)].genome.clone())
+                .collect()
+        };
+        if genomes.is_empty() {
+            return -1;
+        }
+        let list = species::arrivals(&self.world, genomes, 2 + lineage as u64);
+        self.world.introduce(list) as i64
+    }
+
+    /// Living members of a lineage.
+    #[func]
+    fn lineage_size(&self, lineage: i64) -> i64 {
+        self.world
+            .creatures()
+            .iter()
+            .filter(|c| c.root as i64 == lineage)
+            .count() as i64
+    }
+
     /// Terrain heights (0..1) per cell, row 0 = south; and the scale the 3D view uses for them.
     #[func]
     fn heights(&self) -> PackedFloat32Array {
@@ -335,7 +428,11 @@ impl Sim {
     /// then a PackedVector3Array of display positions in the same order as `creatures()`.
     #[func]
     fn bodies3d(&mut self, colours: PackedColorArray) -> VarArray {
-        let cols: Vec<[f32; 4]> = colours.as_slice().iter().map(|c| [c.r, c.g, c.b, c.a]).collect();
+        let cols: Vec<[f32; 4]> = colours
+            .as_slice()
+            .iter()
+            .map(|c| [c.r, c.g, c.b, c.a])
+            .collect();
         let hs = view3d::heights(&self.world);
         let (bufs, pos) = self.v3.build(&self.world, &hs, &cols);
         let mut out = VarArray::new();
@@ -460,21 +557,32 @@ impl Sim {
     #[func]
     fn why_creature(&self, n: i64) -> GString {
         let id = self.lives.get(n as usize).and_then(|l| l.id);
-        let s = id.and_then(|id| self.rec.why_death(id)).map(|a| answer_bbcode(&a)).unwrap_or_default();
+        let s = id
+            .and_then(|id| self.rec.why_death(id))
+            .map(|a| answer_bbcode(&a))
+            .unwrap_or_default();
         GString::from(s.as_str())
     }
 
     /// "Why did this lineage die out?" in BBCode. Empty if it has not died out.
     #[func]
     fn why_lineage(&self, lineage: i64) -> GString {
-        let s = self.rec.why_extinction(lineage as u32).map(|a| answer_bbcode(&a)).unwrap_or_default();
+        let s = self
+            .rec
+            .why_extinction(lineage as u32)
+            .map(|a| answer_bbcode(&a))
+            .unwrap_or_default();
         GString::from(s.as_str())
     }
 
     /// Extinct lineages, newest first: [tick, lineage, tick, lineage, …].
     #[func]
     fn extinctions(&self) -> PackedInt64Array {
-        self.rec.extinctions().into_iter().flat_map(|(t, l)| [t as i64, l as i64]).collect()
+        self.rec
+            .extinctions()
+            .into_iter()
+            .flat_map(|(t, l)| [t as i64, l as i64])
+            .collect()
     }
 
     /// Parent (if any) followed by children.
@@ -525,6 +633,7 @@ impl Sim {
         };
         let mut s = format!("[b]#{n}[/b]  lineage {}\n", l.root);
         s += &match l.parent {
+            None if l.arrived => format!("brought in by you at t{}\n", l.born),
             None => "founder\n".to_string(),
             Some(p) => format!("born t{} to {}\n", l.born, Self::link(p)),
         };

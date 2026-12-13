@@ -38,6 +38,23 @@ const RANGES: [(Fx, Fx); 7] = [
 ];
 
 impl Genome {
+    /// A player-designed species (species creator): `diet` 0..1, liked temperature, a designed body.
+    pub fn designed(diet: Fx, temp_opt: Fx, body: BodyGraph) -> Genome {
+        Genome {
+            size: Fx::ONE,
+            speed: Fx::ratio(6, 10),
+            diet,
+            sense_range: Fx::from_int(2),
+            maturity_ticks: 50,
+            lifespan_ticks: 200,
+            repro_energy: Fx::from_int(12),
+            temp_opt,
+            temp_tol: Fx::from_int(12),
+            fear: Fx::ratio(5, 10),
+            body: Some(body),
+        }
+    }
+
     /// A random founder genome (Purpose::Place keeps it apart from mutation draws).
     pub fn founder(seed: u64, id: EntityId, sat: &mut Sat) -> Genome {
         let mut k = 0;

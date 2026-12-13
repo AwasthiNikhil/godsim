@@ -111,7 +111,7 @@ fn event_line(e: &Event, names: &mut Names) -> Option<String> {
                 cause_word(cause)
             )
         }
-        Event::ActionApplied { .. } => return None,
+        Event::ActionApplied { .. } | Event::Arrival { .. } => return None,
     })
 }
 
