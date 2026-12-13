@@ -1,5 +1,6 @@
-# Live follow view (Phase C start). Runs the Rust core in-process and draws map, feed and one creature's story.
-# ponytail: one script builds the whole UI in code; split into scenes when the view grows.
+# Live follow view (Phase C). Runs the Rust core in-process; the map fills the window, a tabbed side panel
+# holds the creature's story, lineages and deaths.
+# ponytail: one script builds the whole UI in code; split into scenes when it stops fitting in one head.
 extends Control
 
 const SEED := 7
@@ -7,90 +8,183 @@ const W := 96
 const H := 48
 const HAB_COLOURS := [Color("#123a6b"), Color("#2f6fa8"), Color("#b8a46a"), Color("#3f6b35"), Color("#7c7468")]
 const HAB_NAMES := ["deep water", "shallow water", "tidal flat", "lowland", "highland"]
-# The 12 largest living lineages get these; colours stay with a lineage while it stays in the top 12.
+# The 12 largest living lineages get these; a colour stays with its lineage while it stays in the top 12.
 const PALETTE := ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#dcbeff", "#ffffff"]
 const OTHER := Color("#6b7280")
+const HUNTER := Color("#ff4a3a")
+const FAMILY := Color("#7df9ff")
+const BG := Color("#14181e")
+const PANEL := Color("#1c222b")
+const MUTED := Color("#8a94a0")
+const SAMPLE_EVERY := 10  # ticks between lineage-chart samples
 
 var sim: Sim
 var playing := false
 var ticks_per_frame := 2
-var selected := -1
-var cs := PackedFloat32Array()
-var colour_of := {}   # lineage -> Color
+var cs := PackedFloat32Array()    # living creatures, 6 floats each: name, x, y, lineage, size, diet
+var index_of := {}                # name -> offset into cs
+var colour_of := {}               # lineage -> Color
+var history: Array = []           # [{tick, counts: {lineage: n}}]
 var hab_tex: ImageTexture
-var since_text := 0.0
-var zoom := 1.0              # 1 = whole world fits the map panel
-var offset := Vector2.ZERO   # map panel pixels
+var text_timer := 0.0
+
+var selected := -1
+var following := false
+var family := PackedInt32Array()
+var hovered := -1
+var lineage_hl := -1              # highlighted lineage, -1 none
+var chart_hover := ""
+
+var zoom := 1.0
+var offset := Vector2.ZERO
 var dragging := false
 var dragged := 0.0
 
 var map: Control
-var play_btn: Button
-var tick_lbl: Label
-var feed: RichTextLabel
-var life: RichTextLabel
+var tip: PanelContainer
+var tip_lbl: Label
+var legend_box: PanelContainer
 var legend: RichTextLabel
+var play_btn: Button
+var status: Label
+var tabs: TabContainer
+var life: RichTextLabel
+var follow_btn: Button
+var chart: Control
+var lineage_info: RichTextLabel
+var feed: RichTextLabel
+var cause_pick: OptionButton
+var only_hl: CheckBox
+
+# ---------- setup ----------
 
 func _ready() -> void:
 	sim = Sim.create(SEED, W, H, true)
-	# Retina: scale the whole UI by the screen's scale so text is readable.
-	get_window().content_scale_factor = DisplayServer.screen_get_scale()
-	theme = Theme.new()
-	theme.default_font_size = 16
+	get_window().content_scale_factor = DisplayServer.screen_get_scale()  # Retina: readable text
+	theme = _theme()
 	set_anchors_preset(PRESET_FULL_RECT)
-	var split := HSplitContainer.new()
-	split.set_anchors_preset(PRESET_FULL_RECT)
-	add_child(split)
+	var bg := ColorRect.new(); bg.color = BG; bg.set_anchors_preset(PRESET_FULL_RECT); add_child(bg)
 
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = SIZE_EXPAND_FILL
-	split.add_child(left)
-	var bar := HBoxContainer.new()
-	left.add_child(bar)
-	play_btn = Button.new(); play_btn.text = "Play"; play_btn.pressed.connect(_toggle); bar.add_child(play_btn)
-	var step := Button.new(); step.text = "Step"; step.pressed.connect(func(): _advance(1)); bar.add_child(step)
-	var speed := OptionButton.new()
-	for t in [1, 2, 5, 10, 20]: speed.add_item("%d ticks/frame" % t, t)
-	speed.select(1)
-	speed.item_selected.connect(func(i): ticks_per_frame = speed.get_item_id(i))
-	bar.add_child(speed)
-	var fit := Button.new(); fit.text = "Fit map"; fit.pressed.connect(_fit); bar.add_child(fit)
-	tick_lbl = Label.new(); bar.add_child(tick_lbl)
-	var help := Label.new(); help.text = "   wheel/pinch: zoom · drag or two-finger scroll: pan · click: select"
-	help.modulate = Color(0.6, 0.65, 0.7); bar.add_child(help)
-
-	map = Control.new()
-	map.size_flags_vertical = SIZE_EXPAND_FILL
-	map.clip_contents = true
-	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # sharp cells when zoomed in
-	map.draw.connect(_draw_map)
-	map.gui_input.connect(_map_input)
-	left.add_child(map)
-	legend = _text(0); legend.fit_content = true; left.add_child(legend)
-
-	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 460
-	split.add_child(right)
-	right.add_child(_heading("Deaths (newest first, click a number)"))
-	feed = _text(0); feed.size_flags_vertical = SIZE_EXPAND_FILL; right.add_child(feed)
-	right.add_child(_heading("Life story (click a creature)"))
-	life = _text(0); life.size_flags_vertical = SIZE_EXPAND_FILL; right.add_child(life)
+	var root := VBoxContainer.new(); root.set_anchors_preset(PRESET_FULL_RECT); add_child(root)
+	root.add_theme_constant_override("separation", 0)
+	root.add_child(_top_bar())
+	var split := HSplitContainer.new(); split.size_flags_vertical = SIZE_EXPAND_FILL; root.add_child(split)
+	split.add_child(_map_area())
+	split.add_child(_side_panel())
 
 	_build_habitat()
 	_refresh(true)
 	map.resized.connect(_fit)
 
-func _heading(t: String) -> Label:
-	var l := Label.new(); l.text = t; l.modulate = Color(0.6, 0.65, 0.7); return l
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 16
+	var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.set_content_margin_all(10); sb.set_corner_radius_all(6)
+	t.set_stylebox("panel", "PanelContainer", sb)
+	t.set_stylebox("panel", "TabContainer", sb)
+	t.set_color("font_color", "Label", Color("#d8dde3"))
+	t.set_color("default_color", "RichTextLabel", Color("#d8dde3"))
+	t.set_font_size("normal_font_size", "RichTextLabel", 15)
+	t.set_font_size("bold_font_size", "RichTextLabel", 15)
+	t.set_constant("separation", "HBoxContainer", 8)
+	t.set_constant("separation", "VBoxContainer", 8)
+	return t
 
-func _text(min_h: int) -> RichTextLabel:
+func _top_bar() -> Control:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.content_margin_left = 12; sb.content_margin_right = 12
+	sb.content_margin_top = 6; sb.content_margin_bottom = 6
+	p.add_theme_stylebox_override("panel", sb)
+	var bar := HBoxContainer.new(); p.add_child(bar)
+	play_btn = _button("▶ Play", _toggle); play_btn.custom_minimum_size.x = 100; bar.add_child(play_btn)
+	bar.add_child(_button("Step", func(): _advance(1)))
+	var speed := OptionButton.new()
+	for t in [1, 2, 5, 10, 20]: speed.add_item("%d ticks / frame" % t, t)
+	speed.select(1)
+	speed.item_selected.connect(func(i): ticks_per_frame = speed.get_item_id(i))
+	bar.add_child(speed)
+	status = Label.new(); bar.add_child(status)
+	var spacer := Control.new(); spacer.size_flags_horizontal = SIZE_EXPAND_FILL; bar.add_child(spacer)
+	var help := Label.new(); help.modulate = MUTED
+	help.text = "space: play/pause · wheel/pinch: zoom · drag/two-finger: pan"
+	bar.add_child(help)
+	bar.add_child(_button("Fit map", _fit))
+	return p
+
+func _map_area() -> Control:
+	var area := Control.new()
+	area.size_flags_horizontal = SIZE_EXPAND_FILL
+	area.size_flags_stretch_ratio = 2.6
+	map = Control.new(); map.set_anchors_preset(PRESET_FULL_RECT)
+	map.clip_contents = true
+	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	map.draw.connect(_draw_map)
+	map.gui_input.connect(_map_input)
+	map.mouse_exited.connect(func(): hovered = -1; tip.hide())
+	area.add_child(map)
+
+	legend_box = PanelContainer.new()
+	legend_box.set_anchors_preset(PRESET_BOTTOM_LEFT)
+	legend_box.grow_vertical = GROW_DIRECTION_BEGIN
+	legend_box.position = Vector2(10, -10)
+	var lv := VBoxContainer.new(); legend_box.add_child(lv)
+	var toggle := _button("Legend ▾", func(): legend.visible = not legend.visible)
+	toggle.flat = true; toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT; lv.add_child(toggle)
+	legend = RichTextLabel.new(); legend.bbcode_enabled = true; legend.fit_content = true
+	legend.custom_minimum_size.x = 300; legend.scroll_active = false
+	lv.add_child(legend)
+	area.add_child(legend_box)
+	area.resized.connect(func(): legend_box.position = Vector2(10, area.size.y - legend_box.size.y - 10))
+	legend_box.resized.connect(func(): legend_box.position = Vector2(10, area.size.y - legend_box.size.y - 10))
+
+	tip = PanelContainer.new(); tip.mouse_filter = MOUSE_FILTER_IGNORE; tip.hide()
+	tip_lbl = Label.new(); tip.add_child(tip_lbl)
+	area.add_child(tip)
+	return area
+
+func _side_panel() -> Control:
+	tabs = TabContainer.new()
+	tabs.custom_minimum_size.x = 500
+	tabs.size_flags_horizontal = SIZE_EXPAND_FILL
+
+	var c := VBoxContainer.new(); c.name = "Creature"; tabs.add_child(c)
+	var row := HBoxContainer.new(); c.add_child(row)
+	follow_btn = _button("Follow", _toggle_follow); follow_btn.toggle_mode = true; row.add_child(follow_btn)
+	row.add_child(_button("Show on map", func(): _centre_on(selected)))
+	life = _rich(); c.add_child(life)
+	life.text = "[color=#8a94a0]Click a creature on the map, or any #number, to read its story.\n\nFollow keeps the camera on it; when it dies the camera moves to its oldest living descendant, so you can follow a family line.[/color]"
+
+	var l := VBoxContainer.new(); l.name = "Lineages"; tabs.add_child(l)
+	var hint := Label.new(); hint.modulate = MUTED; hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hint.text = "Living count of the 12 largest lineages over time. Hover to read, click to highlight on the map."
+	l.add_child(hint)
+	chart = Control.new(); chart.custom_minimum_size.y = 300
+	chart.draw.connect(_draw_chart); chart.gui_input.connect(_chart_input)
+	chart.mouse_exited.connect(func(): chart_hover = ""; chart.queue_redraw())
+	l.add_child(chart)
+	lineage_info = _rich(); l.add_child(lineage_info)
+
+	var d := VBoxContainer.new(); d.name = "Deaths"; tabs.add_child(d)
+	var frow := HBoxContainer.new(); d.add_child(frow)
+	cause_pick = OptionButton.new()
+	for item in ["All causes", "Starved", "Exposure", "Eaten", "Old age"]: cause_pick.add_item(item)
+	cause_pick.item_selected.connect(func(_i): _refresh_text())
+	frow.add_child(cause_pick)
+	only_hl = CheckBox.new(); only_hl.text = "Only the highlighted lineage"
+	only_hl.toggled.connect(func(_b): _refresh_text())
+	frow.add_child(only_hl)
+	feed = _rich(); d.add_child(feed)
+	return tabs
+
+func _button(t: String, f: Callable) -> Button:
+	var b := Button.new(); b.text = t; b.pressed.connect(f); return b
+
+func _rich() -> RichTextLabel:
 	var r := RichTextLabel.new()
 	r.bbcode_enabled = true
-	r.scroll_following = false
-	r.custom_minimum_size.y = min_h
-	r.add_theme_font_size_override("normal_font_size", 15)
-	r.add_theme_font_size_override("bold_font_size", 15)
-	r.meta_clicked.connect(func(m): _select(int(str(m))))
+	r.size_flags_vertical = SIZE_EXPAND_FILL
+	r.selection_enabled = true
+	r.meta_clicked.connect(_on_link)
 	return r
 
 func _build_habitat() -> void:
@@ -101,30 +195,64 @@ func _build_habitat() -> void:
 			img.set_pixel(x, H - 1 - y, HAB_COLOURS[hab[y * W + x]])  # row 0 is the south pole; north up
 	hab_tex = ImageTexture.create_from_image(img)
 
+# ---------- time ----------
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_SPACE:
+		_toggle(); get_viewport().set_input_as_handled()
+
 func _toggle() -> void:
 	playing = not playing
-	play_btn.text = "Pause" if playing else "Play"
+	play_btn.text = "❚❚ Pause" if playing else "▶ Play"
 
 func _process(delta: float) -> void:
-	if playing:
-		_advance(ticks_per_frame)
-	since_text += delta
+	text_timer += delta
+	if playing: _advance(ticks_per_frame)
 
 func _advance(n: int) -> void:
-	sim.advance(n)
+	for i in n:
+		sim.advance(1)
+		if sim.tick() % SAMPLE_EVERY == 0: _sample()
 	_refresh(false)
+
+func _sample() -> void:
+	var counts := {}
+	var c := sim.creatures()
+	for i in range(0, c.size(), 6):
+		var r := int(c[i + 3]); counts[r] = counts.get(r, 0) + 1
+	history.append({"tick": sim.tick(), "counts": counts})
+	if history.size() > 600:  # ponytail: halve resolution when long; keep a real series in S2
+		var kept: Array = []
+		for i in range(0, history.size(), 2): kept.append(history[i])
+		history = kept
 
 func _refresh(force: bool) -> void:
 	cs = sim.creatures()
-	tick_lbl.text = "  tick %d   creatures %d" % [sim.tick(), cs.size() / 6]
-	if force or sim.tick() % 50 == 0 or colour_of.is_empty():
-		_recolour()
+	index_of.clear()
+	for i in range(0, cs.size(), 6): index_of[int(cs[i])] = i
+	status.text = "   tick %d   ·   %d creatures" % [sim.tick(), cs.size() / 6]
+	if force or colour_of.is_empty() or sim.tick() % 50 == 0: _recolour()
+	if following and selected >= 0:
+		var n := sim.living_descendant(selected)
+		if n < 0:
+			following = false; follow_btn.button_pressed = false
+		elif n != selected:
+			_select(n)
+		_centre_on(selected)
 	map.queue_redraw()
-	if force or not playing or since_text > 0.3:  # text panels are the slow part
-		since_text = 0.0
-		feed.text = "\n".join(sim.feed())
-		if selected >= 0:
-			life.text = sim.life(selected)
+	if force or not playing or text_timer > 0.3:  # text is the slow part
+		text_timer = 0.0
+		_refresh_text()
+
+func _refresh_text() -> void:
+	var cause := cause_pick.selected - 1
+	var lin := lineage_hl if only_hl.button_pressed else -1
+	feed.text = "\n".join(sim.feed(cause, lin, 150))
+	if selected >= 0: life.text = _life_text(selected)
+	_lineage_text()
+	chart.queue_redraw()
+
+# ---------- colours and legend ----------
 
 func _recolour() -> void:
 	var counts := {}
@@ -142,18 +270,23 @@ func _recolour() -> void:
 			var c := Color(p)
 			if c not in used:
 				colour_of[r] = c; used.append(c); break
-	var parts := []
+	var t := ""
 	for i in HAB_NAMES.size():
-		parts.append("[color=#%s][font_size=24]■[/font_size][/color] %s" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]])
-	var line2 := []
-	for r in top:
-		line2.append("[color=#%s][font_size=24]●[/font_size][/color] %d (%d)" % [colour_of[r].to_html(false), r, counts[r]])
-	legend.text = "   ".join(parts) + "\n" + "   ".join(line2) + "   [color=#6b7280]●[/color] other lineages   [color=#ff4a3a]○[/color] ring = hunter (diet ≥ 0.3)   lineage (living count)"
+		t += "[color=#%s][font_size=22]■[/font_size][/color] %s\n" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]]
+	t += "[color=#%s][font_size=22]○[/font_size][/color] red ring: hunter (diet ≥ 0.3)\n" % HUNTER.to_html(false)
+	t += "[color=#%s][font_size=22]○[/font_size][/color] cyan ring: parent / children of the selected\n" % FAMILY.to_html(false)
+	t += "[color=#%s][font_size=22]●[/font_size][/color] grey: smaller lineages · lineage colours: Lineages tab" % OTHER.to_html(false)
+	legend.text = t
+
+func _lcol(r: int) -> Color:
+	return colour_of.get(r, OTHER)
+
+# ---------- map ----------
 
 func _scale() -> float:  # map pixels per cell
 	return min(map.size.x / W, map.size.y / H) * zoom
 
-func _fit() -> void:  # whole world, centred in the panel
+func _fit() -> void:
 	zoom = 1.0
 	offset = (map.size - Vector2(W, H) * _scale()) / 2
 	map.queue_redraw()
@@ -164,27 +297,54 @@ func _zoom_at(at: Vector2, factor: float) -> void:
 	zoom = z
 	map.queue_redraw()
 
+func _screen(i: int) -> Vector2:
+	return offset + Vector2(cs[i + 1], H - cs[i + 2]) * _scale()
+
+func _centre_on(n: int) -> void:
+	if n not in index_of: return
+	if zoom < 4.0: zoom = 4.0
+	offset = map.size / 2 - Vector2(cs[index_of[n] + 1], H - cs[index_of[n] + 2]) * _scale()
+	map.queue_redraw()
+
 func _draw_map() -> void:
 	var s := _scale()
 	map.draw_texture_rect(hab_tex, Rect2(offset, Vector2(W, H) * s), false)
+	var fam := {}
+	for f in family: fam[f] = true
 	for i in range(0, cs.size(), 6):
-		var p := offset + Vector2(cs[i + 1], H - cs[i + 2]) * s
+		var p := _screen(i)
 		if p.x < -20 or p.y < -20 or p.x > map.size.x + 20 or p.y > map.size.y + 20: continue
 		var r: float = clamp(sqrt(cs[i + 4]) * s * 0.2, 1.5, 12.0)
-		map.draw_circle(p, r + 0.8, Color(0, 0, 0, 0.8))  # dark edge so dots read on any habitat
-		map.draw_circle(p, r, colour_of.get(int(cs[i + 3]), OTHER))
-		if cs[i + 5] >= 0.3:
-			map.draw_arc(p, r + 1.0, 0, TAU, 12, Color("#ff4a3a"), 1.5)
-		if int(cs[i]) == selected:
-			map.draw_arc(p, r + 5.0, 0, TAU, 20, Color.WHITE, 2.0)
+		var lin := int(cs[i + 3])
+		var c := _lcol(lin)
+		if lineage_hl >= 0 and lin != lineage_hl: c = Color(c, 0.18)
+		map.draw_circle(p, r + 0.8, Color(0, 0, 0, c.a * 0.8))
+		map.draw_circle(p, r, c)
+		if cs[i + 5] >= 0.3 and c.a > 0.5: map.draw_arc(p, r + 1.0, 0, TAU, 12, HUNTER, 1.5)
+		var n := int(cs[i])
+		if fam.has(n): map.draw_arc(p, r + 3.5, 0, TAU, 16, FAMILY, 2.0)
+		if n == selected: map.draw_arc(p, r + 6.0, 0, TAU, 24, Color.WHITE, 2.5)
+		if n == hovered: map.draw_arc(p, r + 3.0, 0, TAU, 16, Color(1, 1, 1, 0.6), 1.5)
+
+func _nearest(at: Vector2) -> int:
+	var best := -1
+	var bd := 14.0  # pixels
+	for i in range(0, cs.size(), 6):
+		var d := _screen(i).distance_to(at)
+		if d < bd: bd = d; best = int(cs[i])
+	return best
 
 func _map_input(e: InputEvent) -> void:
 	if e is InputEventMagnifyGesture:
 		_zoom_at(e.position, e.factor); return
 	if e is InputEventPanGesture:
-		offset -= e.delta * 12.0; map.queue_redraw(); return
-	if e is InputEventMouseMotion and dragging:
-		offset += e.relative; dragged += e.relative.length(); map.queue_redraw(); return
+		offset -= e.delta * 12.0; _stop_follow(); map.queue_redraw(); return
+	if e is InputEventMouseMotion:
+		if dragging:
+			offset += e.relative; dragged += e.relative.length(); _stop_follow(); map.queue_redraw()
+		else:
+			_hover(e.position)
+		return
 	if not e is InputEventMouseButton: return
 	if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: _zoom_at(e.position, 1.15); return
 	if e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: _zoom_at(e.position, 1 / 1.15); return
@@ -192,18 +352,135 @@ func _map_input(e: InputEvent) -> void:
 	if e.pressed:
 		dragging = true; dragged = 0.0; return
 	dragging = false
-	if dragged > 4.0: return  # it was a pan, not a click
-	var s := _scale()
-	var x: float = (e.position.x - offset.x) / s
-	var y: float = H - (e.position.y - offset.y) / s
-	var best := -1
-	var bd: float = max(0.6, 12.0 / s)  # about 12 pixels, whatever the zoom
-	for i in range(0, cs.size(), 6):
-		var d := Vector2(cs[i + 1] - x, cs[i + 2] - y).length()
-		if d < bd: bd = d; best = int(cs[i])
-	if best >= 0: _select(best)
+	if dragged > 4.0: return  # a pan, not a click
+	var n := _nearest(e.position)
+	if n >= 0: _select(n)
+
+func _hover(at: Vector2) -> void:
+	var n := _nearest(at)
+	if n != hovered:
+		hovered = n
+		map.queue_redraw()
+	if n < 0:
+		tip.hide(); return
+	var i: int = index_of[n]
+	var diet: float = cs[i + 5]
+	tip_lbl.text = "#%d · lineage %d\nsize %.1f · diet %.2f%s" % [n, int(cs[i + 3]), cs[i + 4], diet, " · hunter" if diet >= 0.3 else ""]
+	tip.reset_size()
+	tip.position = (at + Vector2(16, 16)).min(map.size - tip.size)
+	tip.show()
+
+# ---------- creature ----------
+
+func _on_link(m) -> void:
+	var s := str(m)
+	if s.begins_with("L"):
+		_highlight(int(s.substr(1)))
+	else:
+		_select(int(s))
+		tabs.current_tab = 0
 
 func _select(n: int) -> void:
 	selected = n
-	life.text = sim.life(n)
+	family = sim.family(n)
+	life.text = _life_text(n)
 	map.queue_redraw()
+
+func _life_text(n: int) -> String:
+	var lin := sim.lineage_of(n)
+	var head := "[font_size=20][b]#%d[/b][/font_size]   [color=#%s]●[/color] [url=L%d]lineage %d[/url]" % [n, _lcol(lin).to_html(false), lin, lin]
+	var state := "" if n in index_of else "   [color=#8a94a0](not alive)[/color]"
+	var body := sim.life(n).split("\n", true, 1)
+	return head + state + "\n\n" + (body[1] if body.size() > 1 else "")
+
+func _toggle_follow() -> void:
+	following = follow_btn.button_pressed and selected >= 0
+	follow_btn.button_pressed = following
+	if following: _centre_on(selected)
+
+func _stop_follow() -> void:
+	if following:
+		following = false; follow_btn.button_pressed = false
+
+# ---------- lineages ----------
+
+func _highlight(r: int) -> void:
+	lineage_hl = -1 if lineage_hl == r else r
+	map.queue_redraw()
+	_refresh_text()
+
+func _lineage_text() -> void:
+	var t := ""
+	if chart_hover != "": t += chart_hover + "\n\n"
+	if lineage_hl < 0:
+		t += "[color=#8a94a0]No lineage highlighted.[/color]\n\n"
+	else:
+		var members: Array = []
+		for i in range(0, cs.size(), 6):
+			if int(cs[i + 3]) == lineage_hl: members.append(int(cs[i]))
+		t += "[color=#%s]●[/color] [b]lineage %d[/b]: %d living   [url=L%d](clear)[/url]\n" % [_lcol(lineage_hl).to_html(false), lineage_hl, members.size(), lineage_hl]
+		for m in members.slice(0, 40): t += "[url=%d]#%d[/url] " % [m, m]
+		if members.size() > 40: t += "…"
+		t += "\n\n"
+	var keys := colour_of.keys()
+	var now := {}
+	for i in range(0, cs.size(), 6):
+		var r := int(cs[i + 3]); now[r] = now.get(r, 0) + 1
+	keys.sort_custom(func(a, b): return now.get(a, 0) > now.get(b, 0))
+	for r in keys:
+		t += "[color=#%s]●[/color] [url=L%d]%d[/url]  %d living\n" % [colour_of[r].to_html(false), r, r, now.get(r, 0)]
+	lineage_info.text = t
+
+func _chart_layout() -> Dictionary:
+	var maxpop := 1
+	for h in history:
+		var tot := 0
+		for r in colour_of: tot += h["counts"].get(r, 0)
+		maxpop = max(maxpop, tot)
+	return {"max": maxpop, "dx": chart.size.x / max(1, history.size() - 1)}
+
+func _draw_chart() -> void:
+	chart.draw_rect(Rect2(Vector2.ZERO, chart.size), BG)
+	if history.size() < 2: return
+	var lay := _chart_layout()
+	var hgt := chart.size.y
+	var bottoms := PackedFloat32Array(); bottoms.resize(history.size()); bottoms.fill(hgt)
+	for r in colour_of.keys():
+		var top := PackedVector2Array(); var bot := PackedVector2Array()
+		for i in history.size():
+			var v: float = history[i]["counts"].get(r, 0) * hgt / lay["max"]
+			bot.append(Vector2(i * lay["dx"], bottoms[i]))
+			bottoms[i] -= v
+			top.append(Vector2(i * lay["dx"], bottoms[i]))
+		bot.reverse()
+		var c: Color = colour_of[r]
+		if lineage_hl >= 0 and r != lineage_hl: c = Color(c, 0.25)
+		chart.draw_colored_polygon(top + bot, c)
+	var font := get_theme_default_font()
+	chart.draw_string(font, Vector2(6, 18), "%d" % lay["max"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+	chart.draw_string(font, Vector2(chart.size.x - 90, hgt - 6), "tick %d" % history[-1]["tick"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MUTED)
+
+func _chart_hit(at: Vector2) -> int:  # lineage under the pointer, or -1
+	if history.size() < 2: return -1
+	var lay := _chart_layout()
+	var i: int = clamp(int(round(at.x / lay["dx"])), 0, history.size() - 1)
+	var y := chart.size.y
+	for r in colour_of.keys():
+		var v: float = history[i]["counts"].get(r, 0) * chart.size.y / lay["max"]
+		if at.y <= y and at.y >= y - v: return r
+		y -= v
+	return -1
+
+func _chart_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		var r := _chart_hit(e.position)
+		if r < 0:
+			chart_hover = ""
+		else:
+			var lay := _chart_layout()
+			var i: int = clamp(int(round(e.position.x / lay["dx"])), 0, history.size() - 1)
+			chart_hover = "[color=#%s]●[/color] lineage %d: %d living at tick %d" % [_lcol(r).to_html(false), r, history[i]["counts"].get(r, 0), history[i]["tick"]]
+		_lineage_text()
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		var r := _chart_hit(e.position)
+		if r >= 0: _highlight(r)

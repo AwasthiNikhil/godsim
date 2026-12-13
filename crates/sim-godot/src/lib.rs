@@ -17,7 +17,16 @@ fn f(v: Fx) -> f64 {
     v.raw() as f64 / 65536.0
 }
 
-const FEED_LINES: usize = 200;
+const FEED_LINES: usize = 3000;
+
+/// One death in the feed: cause (0 starved, 1 exposure, 2 eaten, 3 old age), victim lineage,
+/// killer lineage (`u32::MAX` if none), and the BBCode line.
+struct Death {
+    cause: u8,
+    root: u32,
+    killer_root: u32,
+    line: String,
+}
 
 /// What the follow view knows about one creature (E2: life history, traits, kills).
 #[derive(Default)]
@@ -38,7 +47,7 @@ pub struct Sim {
     names: HashMap<EntityId, u32>,
     // ponytail: every creature ever is kept (~100 B each, ~30 MB per 3,000 ticks); prune or page out for long runs.
     lives: Vec<Life>,
-    feed: VecDeque<String>,
+    feed: VecDeque<Death>,
 }
 
 fn traits(c: &Creature) -> String {
@@ -112,10 +121,12 @@ impl Sim {
                 }
                 Event::Death { tick, id, root, age, cause } => {
                     let n = self.name(id);
+                    let mut killer_root = u32::MAX;
                     let what = match cause {
                         DeathCause::Eaten { by } => {
                             let k = self.name(by);
                             let kroot = self.lives[k as usize].root;
+                            killer_root = kroot;
                             self.lives[k as usize].kills.push((tick, n, root));
                             format!("eaten by {} (lineage {kroot})", Self::link(k))
                         }
@@ -125,7 +136,13 @@ impl Sim {
                     };
                     let line = format!("t{tick} {} (lineage {root}) {what} at age {age}", Self::link(n));
                     self.lives[n as usize].death = Some(format!("died t{tick}, age {age}: {what}"));
-                    self.feed.push_front(line);
+                    let code = match cause {
+                        DeathCause::Starved => 0,
+                        DeathCause::Exposure => 1,
+                        DeathCause::Eaten { .. } => 2,
+                        DeathCause::OldAge => 3,
+                    };
+                    self.feed.push_front(Death { cause: code, root, killer_root, line });
                     self.feed.truncate(FEED_LINES);
                 }
                 Event::ActionApplied { .. } => {}
@@ -217,10 +234,47 @@ impl Sim {
         PackedFloat32Array::from(out)
     }
 
-    /// Latest deaths first, BBCode with `[url=name]` links.
+    /// Latest deaths first, BBCode with `[url=name]` links. `cause` -1 = all, else 0 starved, 1 exposure,
+    /// 2 eaten, 3 old age. `lineage` -1 = all, else deaths where it is the victim's or the killer's lineage.
     #[func]
-    fn feed(&self) -> PackedStringArray {
-        self.feed.iter().map(|s| GString::from(s.as_str())).collect()
+    fn feed(&self, cause: i64, lineage: i64, max: i64) -> PackedStringArray {
+        self.feed
+            .iter()
+            .filter(|d| cause < 0 || d.cause as i64 == cause)
+            .filter(|d| lineage < 0 || d.root as i64 == lineage || d.killer_root as i64 == lineage)
+            .take(max as usize)
+            .map(|d| GString::from(d.line.as_str()))
+            .collect()
+    }
+
+    /// Parent (if any) followed by children.
+    #[func]
+    fn family(&self, n: i64) -> PackedInt32Array {
+        let Some(l) = self.lives.get(n as usize) else { return PackedInt32Array::new() };
+        l.parent.iter().chain(&l.children).map(|&c| c as i32).collect()
+    }
+
+    /// Lineage of any creature ever seen, or -1.
+    #[func]
+    fn lineage_of(&self, n: i64) -> i64 {
+        self.lives.get(n as usize).map_or(-1, |l| l.root as i64)
+    }
+
+    /// For following: `n` if alive, else its oldest living descendant (breadth-first), else -1.
+    #[func]
+    fn living_descendant(&self, n: i64) -> i64 {
+        let alive: std::collections::HashSet<u32> =
+            self.world.creatures().iter().filter_map(|c| self.names.get(&c.id).copied()).collect();
+        let mut queue = VecDeque::from([n as u32]);
+        while let Some(c) = queue.pop_front() {
+            if alive.contains(&c) {
+                return c as i64;
+            }
+            if let Some(l) = self.lives.get(c as usize) {
+                queue.extend(&l.children);
+            }
+        }
+        -1
     }
 
     /// One creature's story in BBCode: origin, traits, children, kills, death.
