@@ -4,8 +4,8 @@
 extends Control
 
 const SEED := 7
-const W := 96
-const H := 48
+var W := 96   # set from the planet in _ready
+var H := 48
 const HAB_COLOURS := [Color("#123a6b"), Color("#2f6fa8"), Color("#b8a46a"), Color("#3f6b35"), Color("#7c7468")]
 const HAB_NAMES := ["deep water", "shallow water", "tidal flat", "lowland", "highland"]
 # The 12 largest living lineages get these; a colour stays with its lineage while it stays in the top 12.
@@ -18,7 +18,10 @@ const PANEL := Color("#1c222b")
 const MUTED := Color("#8a94a0")
 const SAMPLE_EVERY := 10  # ticks between lineage-chart samples
 
-var sim: Sim
+var sim: Sim                      # set before adding to the tree to view a given planet
+var clock: Object = null          # the universe, when embedded: it owns time for all planets
+var on_back := Callable()         # back to the universe
+var planet_name := ""
 var playing := false
 var ticks_per_frame := 2
 var cs := PackedFloat32Array()    # living creatures, 6 floats each: name, x, y, lineage, size, diet
@@ -60,9 +63,10 @@ var only_hl: CheckBox
 # ---------- setup ----------
 
 func _ready() -> void:
-	sim = Sim.create(SEED, W, H, true)
+	if sim == null: sim = Sim.create(SEED, W, H, true)
+	W = sim.width(); H = sim.height()
 	get_window().content_scale_factor = DisplayServer.screen_get_scale()  # Retina: readable text
-	theme = _theme()
+	theme = make_theme()
 	set_anchors_preset(PRESET_FULL_RECT)
 	var bg := ColorRect.new(); bg.color = BG; bg.set_anchors_preset(PRESET_FULL_RECT); add_child(bg)
 
@@ -77,7 +81,7 @@ func _ready() -> void:
 	_refresh(true)
 	map.resized.connect(_fit)
 
-func _theme() -> Theme:
+static func make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 16
 	var sb := StyleBoxFlat.new(); sb.bg_color = PANEL; sb.set_content_margin_all(10); sb.set_corner_radius_all(6)
@@ -97,20 +101,28 @@ func _top_bar() -> Control:
 	sb.content_margin_top = 6; sb.content_margin_bottom = 6
 	p.add_theme_stylebox_override("panel", sb)
 	var bar := HBoxContainer.new(); p.add_child(bar)
+	if on_back.is_valid(): bar.add_child(_button("← Universe", on_back))
 	play_btn = _button("▶ Play", _toggle); play_btn.custom_minimum_size.x = 100; bar.add_child(play_btn)
 	bar.add_child(_button("Step", func(): _advance(1)))
 	var speed := OptionButton.new()
 	for t in [1, 2, 5, 10, 20]: speed.add_item("%d ticks / frame" % t, t)
 	speed.select(1)
-	speed.item_selected.connect(func(i): ticks_per_frame = speed.get_item_id(i))
+	speed.item_selected.connect(func(i):
+		ticks_per_frame = speed.get_item_id(i)
+		if clock: clock.ticks_per_frame = ticks_per_frame)
+	if clock:
+		ticks_per_frame = clock.ticks_per_frame
+		for j in speed.item_count:
+			if speed.get_item_id(j) == ticks_per_frame: speed.select(j)
 	bar.add_child(speed)
 	status = Label.new(); bar.add_child(status)
 	var spacer := Control.new(); spacer.size_flags_horizontal = SIZE_EXPAND_FILL; bar.add_child(spacer)
 	var help := Label.new(); help.modulate = MUTED
 	help.text = "space: play/pause · wheel/pinch: zoom · drag/two-finger: pan"
 	bar.add_child(help)
-	bar.add_child(_button("Save", _save))
-	bar.add_child(_button("Load", _load))
+	if clock == null:  # ponytail: universe save/load comes later; one-planet save/load only standalone
+		bar.add_child(_button("Save", _save))
+		bar.add_child(_button("Load", _load))
 	bar.add_child(_button("Fit map", _fit))
 	return p
 
@@ -205,14 +217,25 @@ func _unhandled_input(e: InputEvent) -> void:
 		_toggle(); get_viewport().set_input_as_handled()
 
 func _toggle() -> void:
-	playing = not playing
+	if clock:
+		clock.toggle(); playing = clock.playing
+	else:
+		playing = not playing
 	play_btn.text = "❚❚ Pause" if playing else "▶ Play"
 
 func _process(delta: float) -> void:
 	text_timer += delta
-	if playing: _advance(ticks_per_frame)
+	if clock:
+		if playing != clock.playing: playing = clock.playing; play_btn.text = "❚❚ Pause" if playing else "▶ Play"
+	elif playing:
+		_advance(ticks_per_frame)
+
+func on_tick() -> void:  # the universe calls this after each tick of this planet
+	if sim.tick() % SAMPLE_EVERY == 0: _sample()
 
 func _advance(n: int) -> void:
+	if clock:
+		clock.advance(n); return
 	for i in n:
 		sim.advance(1)
 		if sim.tick() % SAMPLE_EVERY == 0: _sample()
@@ -249,7 +272,7 @@ func _refresh(force: bool) -> void:
 	cs = sim.creatures()
 	index_of.clear()
 	for i in range(0, cs.size(), 6): index_of[int(cs[i])] = i
-	status.text = "   tick %d   ·   %d creatures" % [sim.tick(), cs.size() / 6]
+	status.text = "   %s   tick %d   ·   %d creatures" % [planet_name, sim.tick(), cs.size() / 6]
 	if force or colour_of.is_empty() or sim.tick() % 50 == 0: _recolour()
 	if following and selected >= 0:
 		var n := sim.living_descendant(selected)

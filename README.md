@@ -56,8 +56,12 @@ Godot 4.8 in `/Applications`. Build the bridge, import once, then run the S1 por
     /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --import
     /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --script s1_check.gd
 
-Live follow view (seed 7, 96×48, bodies on; the same world as the E2 export): open `godot/` in Godot and
-press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`. Space plays/pauses; click a
+The game opens on the **universe**: a 3D star system starting with Terra (seed 7, 96×48, bodies on; the
+same world as the E2 export). **+ New planet** makes another world (orbit distance sets sunlight and warmth;
+size, sea level, tilt, moon); every planet runs its own simulation on one shared clock. Select a planet for
+god controls (heat/cool, raise/lower sea: recorded in history) and **Open surface** for the follow view below.
+Run: open `godot/` in Godot and press Run, or `/Applications/Godot.app/Contents/MacOS/Godot --path godot`.
+In the surface view: Space plays/pauses; click a
 creature or any `#number` for its story; Follow tracks it down its family line; Lineages and Deaths tabs;
 Save/Load keep one world in Godot's user folder.
 

@@ -75,7 +75,7 @@ impl Environment {
             tidal: Vec::new(),
             nutrients: vec![Fx::ZERO; n],
             tide: Fx::ZERO,
-            temp_offset: Fx::ZERO,
+            temp_offset: cfg.base_temp_offset,
             water_level: cfg.water_level,
         };
         for p in &mut env.plant {

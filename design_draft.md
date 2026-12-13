@@ -106,8 +106,13 @@ These properties of the system support the goals:
 
 ## Non-Goals [mixed: each group labelled]
 
+**Brought forward by the author on 2026-12-13:** several living worlds in one star system, created by the
+player (orbit distance, size, sea level, tilt, moon), shown in 3D, each fully simulated; god controls on a world
+(heating/cooling, sea level). Next in line: creating species and moving species between worlds. All of them go
+through the input log, so they stay deterministic and appear as player causes in "Why?".
+
 **Deferred to after the first build [Deferred]** (kept in the long-term vision):
-*   More than one living world. Background simulation of other worlds, and promotion from population distributions.
+*   Background (cheap) simulation of other worlds, and promotion from population distributions.
 *   Creating galaxies or more than one star system.
 *   Local law zones, invented materials, and other ways of bending physics.
 *   Running the simulation ahead of the display.
@@ -132,7 +137,7 @@ These properties of the system support the goals:
 *   **Q2. Promotion timing vs. never forcing [Unresolved].** If the default world misses the 6-minute target, only the default planet settings and the prologue rules may change. If that isn't enough, either relax the target or accept a longer opening. Decided after the step P measurements.
 *   **Q3. Promotion trigger [Unresolved].** Candidates: a body plan with parts, self-powered movement plus interaction, or colonies whose arrangement affects survival, or a combination. Decided after the step P spike.
 *   **Q4. Engine and framework [Settled: Godot 4 with the Rust core through gdext, by the author on 2026-12-13; see results/engine-decision.md].** Chosen right after G1 **[Settled timing]**, using what Phases A and B show. Limited by Decision C1 and the Rust core: the engine must be able to call a Rust library, either natively (for example Bevy), through bindings (for example Godot via gdext), or through a C interface (for example Unity or Unreal native plugins).
-*   **Q5. Art direction [Unresolved].** 2D or 3D, realistic or stylised. Decided after E4 (silhouettes) and S4b (movement).
+*   **Q5. Art direction [Partly settled: the universe view is 3D (author, 2026-12-13); the surface view stays 2D for now].** 2D or 3D, realistic or stylised. Decided after E4 (silhouettes) and S4b (movement).
 *   **Q6. Opening order [Unresolved].** Creation-first or discovery-first. Decided by player tests (E1 on paper, S7a in the build), not in this document.
 *   **Q7. The feed and curiosity [Unresolved].** S7b records whether each investigation followed a feed suggestion. That evidence decides whether the feed supports a working curiosity loop or covers for a weak one.
 *   **Q8. Learning and copying [Unresolved].** The brief's smallest version included copying between individuals as the first step toward culture. The author decided on 2026-11-09:

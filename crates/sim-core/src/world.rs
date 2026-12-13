@@ -17,7 +17,7 @@ use crate::spatial::{Grid, Pos};
 
 const SAVE_MAGIC: [u8; 8] = *b"GODSIM\0\x01";
 /// Bump when any saved struct changes shape.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
 
 fn abilities(g: &Genome, params: &SimParams, scale: Fx, sat: &mut Sat) -> Option<Abilities> {
     if params.bodies == BodyMode::Neutral {

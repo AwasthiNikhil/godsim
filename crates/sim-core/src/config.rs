@@ -22,6 +22,9 @@ pub struct InitialWorldConfig {
     /// Sea level, in terrain-height units (terrain is in [0, 1]).
     pub water_level: Fx,
     pub founders: u32,
+    /// Added to every cell's temperature from the start (a planet nearer or farther from its star).
+    /// The player's later heating and cooling adds to this. 0 = the reference planet.
+    pub base_temp_offset: Fx,
 }
 
 impl Default for InitialWorldConfig {
@@ -37,6 +40,7 @@ impl Default for InitialWorldConfig {
             }),
             water_level: Fx::ratio(45, 100),
             founders: 600,
+            base_temp_offset: Fx::ZERO,
         }
     }
 }

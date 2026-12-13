@@ -5,7 +5,7 @@ use sim_core::creature::Creature;
 use sim_core::fixed::Fx;
 use sim_core::record::{DeathCause, Event};
 use sim_core::rng::EntityId;
-use sim_core::{BodyMode, InitialWorldConfig, SimParams, World};
+use sim_core::{ActionKind, BodyMode, InitialWorldConfig, Moon, SimParams, World};
 use sim_records::{Answer, CauseKind, Recorder};
 use std::collections::{HashMap, VecDeque};
 
@@ -230,6 +230,101 @@ impl Sim {
             params.bodies = BodyMode::On;
         }
         Gd::from_object(Sim::wrap(World::new(seed as u64, cfg, params)))
+    }
+
+    /// A planet made by the player (universe view). `moon_mass` 0 = no moon. Bodies are always on.
+    /// `temp_offset` comes from the orbit (display-side physics); the core just adds it everywhere.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn create_planet(
+        seed: i64,
+        width: i64,
+        height: i64,
+        star_energy: f64,
+        temp_offset: f64,
+        tilt_deg: f64,
+        moon_mass: f64,
+        water_level: f64,
+    ) -> Gd<Sim> {
+        let fx = |v: f64| Fx::from_raw((v * 65536.0).round() as i64);
+        let (width, height) = (width as u32, height as u32);
+        let cfg = InitialWorldConfig {
+            width,
+            height,
+            founders: (width * height / 8).max(50),
+            star_energy: fx(star_energy),
+            base_temp_offset: fx(temp_offset),
+            axial_tilt_deg: fx(tilt_deg),
+            moon: (moon_mass > 0.0).then(|| Moon { mass: fx(moon_mass), distance: Fx::ONE }),
+            water_level: fx(water_level),
+        };
+        let params = SimParams { bodies: BodyMode::On, ..SimParams::default() };
+        Gd::from_object(Sim::wrap(World::new(seed as u64, cfg, params)))
+    }
+
+    /// God action: heat (positive) or cool the whole planet by `degrees`, from the next tick. Recorded in
+    /// the input log, so it is part of history and a possible cause in Why? answers.
+    #[func]
+    fn heat(&mut self, degrees: f64) {
+        self.world.submit_action(ActionKind::TemperatureOffset(Fx::from_raw((degrees * 65536.0).round() as i64)));
+    }
+
+    /// God action: set the sea level (terrain height units, 0–1), from the next tick. Recorded likewise.
+    #[func]
+    fn set_sea(&mut self, level: f64) {
+        self.world.submit_action(ActionKind::WaterLevel(Fx::from_raw((level.clamp(0.0, 1.0) * 65536.0).round() as i64)));
+    }
+
+    #[func]
+    fn sea_level(&self) -> f64 {
+        f(self.world.env().water_level)
+    }
+
+    /// Current planet-wide temperature offset (orbit + the player's heating and cooling).
+    #[func]
+    fn temp_offset(&self) -> f64 {
+        f(self.world.env().temp_offset)
+    }
+
+    /// Mean temperature over all cells, in degrees.
+    #[func]
+    fn mean_temperature(&self) -> f64 {
+        let t = &self.world.env().temperature;
+        t.iter().map(|&v| f(v)).sum::<f64>() / t.len().max(1) as f64
+    }
+
+    #[func]
+    fn lineage_count(&self) -> i64 {
+        let mut roots: Vec<u32> = self.world.creatures().iter().map(|c| c.root).collect();
+        roots.sort_unstable();
+        roots.dedup();
+        roots.len() as i64
+    }
+
+    /// The planet's surface for a globe texture: RGB8, `k`×`k` pixels per cell, row 0 = north (image
+    /// order). Habitat colours, creatures as light dots, hunters red.
+    #[func]
+    fn globe_rgb(&self, k: i64) -> PackedByteArray {
+        const HAB: [[u8; 3]; 5] = [[18, 58, 107], [47, 111, 168], [184, 164, 106], [63, 107, 53], [124, 116, 104]];
+        let k = k.max(1) as usize;
+        let (w, h) = (self.world.grid().width() as usize, self.world.grid().height() as usize);
+        let (pw, ph) = (w * k, h * k);
+        let mut px = vec![0u8; pw * ph * 3];
+        for (i, &hab) in self.world.env().habitat.iter().enumerate() {
+            let (cx, cy) = (i % w, h - 1 - i / w);
+            for y in cy * k..(cy + 1) * k {
+                for x in cx * k..(cx + 1) * k {
+                    px[(y * pw + x) * 3..][..3].copy_from_slice(&HAB[hab as usize]);
+                }
+            }
+        }
+        for c in self.world.creatures() {
+            let x = ((f(c.pos.x) * k as f64) as usize).min(pw - 1);
+            let y = (((h as f64 - f(c.pos.y)) * k as f64) as usize).min(ph - 1);
+            let col = if c.genome.diet >= sim_core::abilities::HUNTER_DIET { [255, 80, 60] } else { [255, 240, 190] };
+            px[(y * pw + x) * 3..][..3].copy_from_slice(&col);
+        }
+        PackedByteArray::from(px)
     }
 
     /// Write a full-state save (checkpoint). Returns false on an I/O error.
