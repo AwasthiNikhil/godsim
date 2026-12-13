@@ -463,3 +463,26 @@ at this commit for the confirmatory run on fresh seeds 31–60 (seeds 1–30 wer
 - **Author decision (2026-11-15):** no other raters are available, so this rating stands in for the E4
   grouping result and E4 is treated as passed. Deviation from validation_plan.md (5 stranger raters,
   ≥ 4 at ARI ≥ 0.5; the author does not judge experience criteria). Revisit if strangers become available.
+
+### E3 fork pairs, author self-rating (2026-12-13) — *author-rated, deviation*
+
+`sim-cli fork-pairs` (seeds 61–70, 64×32, bodies on, 1,000 generations, rules frozen at d97dff4). Each pair
+is the same seed with and without the moon, shown blind as L and R; the key was revealed only after Finish.
+
+| Result | Value | Bar |
+|---|---|---|
+| Moon world found | 7 of 10 (2 "can't tell", 1 wrong) | ≥ 7 of 10: **met, exactly** |
+| Wants to know why | 10 of 10 | ≥ half: **met** |
+
+- The cue the author used most was **walk+swim share** (higher in the moon world in pairs 2, 3, 4, 5, 9, 10;
+  equal in 8; reversed in 6 and 7). That matches the mechanism: tidal food is eaten only by creatures that
+  both walk and swim. So a single change gives a broad difference that mostly repeats across seeds
+  (learnable), while armour, predators and founder lines vary pair to pair (details still differ).
+- Pair 7 fooled the cue (no-moon world was ~95% walk+swim); pairs 6 and 8 gave mixed signals.
+- Limits: one judge, the author, who knew what the moon does (tidal food for walk+swim creatures) and
+  read the kinds tables for it. A stranger without that knowledge would have to discover the cue. 7 of 10
+  on its own is weak against guessing (p ≈ 0.17 if every pair were a coin flip).
+- **Author decision:** no other judges are available, so this stands in for E3 and E3 is treated as
+  passed. Deviation from validation_plan.md (stranger judges; the author does not judge experience
+  criteria). It also does not settle the open diversity question: the moon changes *what* lives
+  (walk+swim share), not reliably *how many* kinds.
