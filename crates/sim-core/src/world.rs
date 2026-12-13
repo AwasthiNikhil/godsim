@@ -170,6 +170,12 @@ impl World {
     pub fn grid(&self) -> &Grid {
         &self.grid
     }
+    pub fn params(&self) -> &SimParams {
+        &self.params
+    }
+    pub fn config(&self) -> &InitialWorldConfig {
+        &self.config
+    }
     pub fn env(&self) -> &Environment {
         &self.env
     }

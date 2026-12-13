@@ -9,6 +9,8 @@ use sim_core::{ActionKind, BodyMode, InitialWorldConfig, Moon, SimParams, World}
 use sim_records::{Answer, CauseKind, Recorder};
 use std::collections::{HashMap, VecDeque};
 
+mod terrain;
+
 struct GodsimExtension;
 
 #[gdextension]
@@ -245,6 +247,7 @@ impl Sim {
         tilt_deg: f64,
         moon_mass: f64,
         water_level: f64,
+        year_ticks: i64,
     ) -> Gd<Sim> {
         let fx = |v: f64| Fx::from_raw((v * 65536.0).round() as i64);
         let (width, height) = (width as u32, height as u32);
@@ -258,7 +261,7 @@ impl Sim {
             moon: (moon_mass > 0.0).then(|| Moon { mass: fx(moon_mass), distance: Fx::ONE }),
             water_level: fx(water_level),
         };
-        let params = SimParams { bodies: BodyMode::On, ..SimParams::default() };
+        let params = SimParams { bodies: BodyMode::On, year_ticks: year_ticks.max(40) as u64, ..SimParams::default() };
         Gd::from_object(Sim::wrap(World::new(seed as u64, cfg, params)))
     }
 
@@ -301,30 +304,23 @@ impl Sim {
         roots.len() as i64
     }
 
-    /// The planet's surface for a globe texture: RGB8, `k`×`k` pixels per cell, row 0 = north (image
-    /// order). Habitat colours, creatures as light dots, hunters red.
+    /// Detailed terrain (display only): RGB8, `k` pixels per cell, image row 0 = north. Coastline follows
+    /// the current tide; colours from plants and temperature; hill shading. `dots` draws creatures.
     #[func]
-    fn globe_rgb(&self, k: i64) -> PackedByteArray {
-        const HAB: [[u8; 3]; 5] = [[18, 58, 107], [47, 111, 168], [184, 164, 106], [63, 107, 53], [124, 116, 104]];
-        let k = k.max(1) as usize;
-        let (w, h) = (self.world.grid().width() as usize, self.world.grid().height() as usize);
-        let (pw, ph) = (w * k, h * k);
-        let mut px = vec![0u8; pw * ph * 3];
-        for (i, &hab) in self.world.env().habitat.iter().enumerate() {
-            let (cx, cy) = (i % w, h - 1 - i / w);
-            for y in cy * k..(cy + 1) * k {
-                for x in cx * k..(cx + 1) * k {
-                    px[(y * pw + x) * 3..][..3].copy_from_slice(&HAB[hab as usize]);
-                }
-            }
-        }
-        for c in self.world.creatures() {
-            let x = ((f(c.pos.x) * k as f64) as usize).min(pw - 1);
-            let y = (((h as f64 - f(c.pos.y)) * k as f64) as usize).min(ph - 1);
-            let col = if c.genome.diet >= sim_core::abilities::HUNTER_DIET { [255, 80, 60] } else { [255, 240, 190] };
-            px[(y * pw + x) * 3..][..3].copy_from_slice(&col);
-        }
-        PackedByteArray::from(px)
+    fn terrain_rgb(&self, k: i64, dots: bool) -> PackedByteArray {
+        PackedByteArray::from(terrain::render(&self.world, k.max(1) as usize, dots))
+    }
+
+    /// Ticks per year (seasons) and per tide cycle, so the universe view can place orbits and moons by
+    /// simulation time.
+    #[func]
+    fn year_ticks(&self) -> i64 {
+        self.world.params().year_ticks as i64
+    }
+
+    #[func]
+    fn tide_ticks(&self) -> i64 {
+        self.world.params().tide_period_ticks as i64
     }
 
     /// Write a full-state save (checkpoint). Returns false on an I/O error.

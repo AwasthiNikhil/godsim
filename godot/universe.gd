@@ -6,7 +6,7 @@ extends Node3D
 const Surface := preload("res://main.gd")
 const SurfaceScene := preload("res://main.tscn")
 const ORBIT_UNIT := 24.0          # scene units per orbit-distance unit
-const TEX_K := 4                  # globe texture pixels per cell
+const TEX_K := 6                  # globe texture pixels per cell
 const NAMES := ["Terra", "Aster", "Brine", "Cinder", "Dusk", "Ember", "Fen", "Gale", "Hollow", "Isle", "Jade", "Kelp"]
 
 var planets: Array = []           # [{name, sim, dist, size, moon, pivot, globe, mat, moon_node, angle}]
@@ -97,17 +97,17 @@ func _warmth(d: float) -> float: return 150.0 * (1.0 / sqrt(d) - 1.0)
 
 func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float) -> void:
 	var dims: Vector2i = [Vector2i(64, 32), Vector2i(96, 48), Vector2i(128, 64)][size]
-	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water)
+	# Kepler: a year lasts d^1.5 Terra years, and the planet's seasons use that same year.
+	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))))
 	var pivot := Node3D.new(); add_child(pivot)
 	var globe := MeshInstance3D.new()
 	var r: float = [2.4, 3.2, 4.0][size]
 	var gm := SphereMesh.new(); gm.radius = r; gm.height = 2 * r; gm.radial_segments = 64; gm.rings = 32
 	globe.mesh = gm
 	var mat := StandardMaterial3D.new(); mat.roughness = 0.9
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	globe.material_override = mat
 	globe.position = Vector3(d * ORBIT_UNIT, 0, 0)
-	globe.rotation.z = deg_to_rad(tilt)
 	pivot.add_child(globe)
 	var label := Label3D.new(); label.text = pname; label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.position = globe.position + Vector3(0, r + 1.2, 0); label.pixel_size = 0.012; label.font_size = 64
@@ -129,14 +129,17 @@ func _add_planet(pname: String, seed: int, d: float, size: int, water: float, ti
 	add_child(ring)
 	var p := {"name": pname, "sim": sim, "dist": d, "size": size, "moon": moon, "water": water, "tilt": tilt,
 		"pivot": pivot, "globe": globe, "mat": mat, "moon_node": moon_node, "label": label,
-		"angle": randf() * TAU, "radius": r}
+		"phase": randf() * TAU, "radius": r, "tex_tick": -1}
 	planets.append(p)
 	_update_texture(p)
 	_rebuild_list()
 
 func _update_texture(p: Dictionary) -> void:
 	var sim: Sim = p["sim"]
-	var img := Image.create_from_data(sim.width() * TEX_K, sim.height() * TEX_K, false, Image.FORMAT_RGB8, sim.globe_rgb(TEX_K))
+	if p["tex_tick"] == sim.tick(): return  # nothing changed (paused)
+	p["tex_tick"] = sim.tick()
+	var img := Image.create_from_data(sim.width() * TEX_K, sim.height() * TEX_K, false, Image.FORMAT_RGB8, sim.terrain_rgb(TEX_K, true))
+	img.generate_mipmaps()
 	if p.has("tex"):
 		p["tex"].update(img)
 	else:
@@ -307,13 +310,16 @@ func advance(n: int) -> void:  # one clock for every planet
 func _process(delta: float) -> void:
 	if playing: advance(ticks_per_frame)
 	if surface: return
-	for p in planets:  # orbits and spin are display only; the simulation knows nothing of them
-		p["angle"] += delta * 0.08 / pow(p["dist"], 1.5)
-		p["pivot"].rotation.y = p["angle"]
-		p["globe"].rotate_object_local(Vector3.UP, delta * 0.25)
+	for p in planets:  # everything moves by simulation time, so pausing stops it
+		var sim: Sim = p["sim"]
+		var t := float(sim.tick())
+		p["pivot"].rotation.y = p["phase"] + TAU * t / sim.year_ticks()   # one orbit per simulated year
+		# Two tides per day: the planet turns once every two tide cycles under its moon.
+		var spin := TAU * t / (2.0 * sim.tide_ticks())
+		p["globe"].basis = Basis(Vector3(0, 0, 1), deg_to_rad(p["tilt"])) * Basis(Vector3.UP, spin)
 		if p["moon_node"]:
-			var a: float = Time.get_ticks_msec() / 1000.0 * 0.9
-			p["moon_node"].position = p["globe"].position + Vector3(cos(a), 0.2, sin(a)) * (p["radius"] + 2.2)
+			var a := TAU * t / (sim.year_ticks() / 4.0)
+			p["moon_node"].position = p["globe"].position + Vector3(cos(a), 0.15, sin(a)) * (p["radius"] + 2.6)
 	if planets.size() > 0:  # refresh one globe per frame
 		tex_turn = (tex_turn + 1) % planets.size()
 		_update_texture(planets[tex_turn])

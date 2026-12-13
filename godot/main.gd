@@ -8,6 +8,9 @@ var W := 96   # set from the planet in _ready
 var H := 48
 const HAB_COLOURS := [Color("#123a6b"), Color("#2f6fa8"), Color("#b8a46a"), Color("#3f6b35"), Color("#7c7468")]
 const HAB_NAMES := ["deep water", "shallow water", "tidal flat", "lowland", "highland"]
+const TERRAIN_KEY := [["0b2347", "deep sea"], ["2f7fb8", "shallow sea (coast moves with the tide)"],
+	["a8996e", "sand the tide uncovers"], ["2e6a2b", "green: plenty of plant food"], ["b79f6c", "dry: little food left"],
+	["dcc289", "desert (hot)"], ["8c907c", "tundra (cold)"], ["f1f5f8", "snow and sea ice"], ["7a7068", "rock (high ground)"]]
 # The 12 largest living lineages get these; a colour stays with its lineage while it stays in the top 12.
 const PALETTE := ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#dcbeff", "#ffffff"]
 const OTHER := Color("#6b7280")
@@ -29,6 +32,8 @@ var index_of := {}                # name -> offset into cs
 var colour_of := {}               # lineage -> Color
 var history: Array = []           # [{tick, counts: {lineage: n}}]
 var hab_tex: ImageTexture
+var terrain_tick := -1
+var show_habitats := false
 var text_timer := 0.0
 
 var selected := -1
@@ -123,6 +128,10 @@ func _top_bar() -> Control:
 	if clock == null:  # ponytail: universe save/load comes later; one-planet save/load only standalone
 		bar.add_child(_button("Save", _save))
 		bar.add_child(_button("Load", _load))
+	var hab_check := CheckBox.new(); hab_check.text = "Habitats"
+	hab_check.tooltip_text = "Show the simulation's habitat classes instead of the detailed terrain"
+	hab_check.toggled.connect(func(on): show_habitats = on; _build_habitat(); map.queue_redraw(); _recolour())
+	bar.add_child(hab_check)
 	bar.add_child(_button("Fit map", _fit))
 	return p
 
@@ -132,7 +141,7 @@ func _map_area() -> Control:
 	area.size_flags_stretch_ratio = 2.6
 	map = Control.new(); map.set_anchors_preset(PRESET_FULL_RECT)
 	map.clip_contents = true
-	map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	map.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	map.draw.connect(_draw_map)
 	map.gui_input.connect(_map_input)
 	map.mouse_exited.connect(func(): hovered = -1; tip.hide())
@@ -202,13 +211,20 @@ func _rich() -> RichTextLabel:
 	r.meta_clicked.connect(_on_link)
 	return r
 
-func _build_habitat() -> void:
-	var hab := sim.habitat()
-	var img := Image.create(W, H, false, Image.FORMAT_RGB8)
-	for y in H:
-		for x in W:
-			img.set_pixel(x, H - 1 - y, HAB_COLOURS[hab[y * W + x]])  # row 0 is the south pole; north up
-	hab_tex = ImageTexture.create_from_image(img)
+func _build_habitat() -> void:  # detailed terrain from the live fields (tide, plants, temperature)
+	var img: Image
+	if show_habitats:  # the classes the simulation uses, one flat colour per cell
+		img = Image.create(W, H, false, Image.FORMAT_RGB8)
+		var hab := sim.habitat()
+		for y in H:
+			for x in W:
+				img.set_pixel(x, H - 1 - y, HAB_COLOURS[hab[y * W + x]])
+		img.resize(W * 12, H * 12, Image.INTERPOLATE_NEAREST)
+	else:
+		img = Image.create_from_data(W * 12, H * 12, false, Image.FORMAT_RGB8, sim.terrain_rgb(12, false))
+	if hab_tex: hab_tex.update(img)
+	else: hab_tex = ImageTexture.create_from_image(img)
+	terrain_tick = sim.tick()
 
 # ---------- time ----------
 
@@ -281,6 +297,7 @@ func _refresh(force: bool) -> void:
 		elif n != selected:
 			_select(n)
 		_centre_on(selected)
+	if force or sim.tick() - terrain_tick >= 10: _build_habitat()  # tide and plants move; ~10 ticks is enough
 	map.queue_redraw()
 	if force or not playing or text_timer > 0.3:  # text is the slow part
 		text_timer = 0.0
@@ -313,8 +330,12 @@ func _recolour() -> void:
 			if c not in used:
 				colour_of[r] = c; used.append(c); break
 	var t := ""
-	for i in HAB_NAMES.size():
-		t += "[color=#%s][font_size=22]■[/font_size][/color] %s\n" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]]
+	if show_habitats:
+		for i in HAB_NAMES.size():
+			t += "[color=#%s][font_size=22]■[/font_size][/color] %s\n" % [HAB_COLOURS[i].to_html(false), HAB_NAMES[i]]
+	else:
+		for kv in TERRAIN_KEY:
+			t += "[color=#%s][font_size=22]■[/font_size][/color] %s\n" % [kv[0], kv[1]]
 	t += "[color=#%s][font_size=22]○[/font_size][/color] red ring: hunter (diet ≥ 0.3)\n" % HUNTER.to_html(false)
 	t += "[color=#%s][font_size=22]○[/font_size][/color] cyan ring: parent / children of the selected\n" % FAMILY.to_html(false)
 	t += "[color=#%s][font_size=22]●[/font_size][/color] grey: smaller lineages · lineage colours: Lineages tab" % OTHER.to_html(false)
@@ -356,7 +377,7 @@ func _draw_map() -> void:
 	for i in range(0, cs.size(), 6):
 		var p := _screen(i)
 		if p.x < -20 or p.y < -20 or p.x > map.size.x + 20 or p.y > map.size.y + 20: continue
-		var r: float = clamp(sqrt(cs[i + 4]) * s * 0.2, 1.5, 12.0)
+		var r: float = clamp(sqrt(cs[i + 4]) * s * 0.12, 1.5, 6.5)
 		var lin := int(cs[i + 3])
 		var c := _lcol(lin)
 		if lineage_hl >= 0 and lin != lineage_hl: c = Color(c, 0.18)
