@@ -1,0 +1,40 @@
+# Engine decision (Phase C, after G1) — *recommendation, awaiting the author*
+
+## Evidence from Phases A and B
+
+- **2D or 3D:** every test so far was 2D and readable: top-down map, silhouettes (E4 grouping ARI 1.000),
+  trees and tables (E3). The movement test (S4b) is not done, so 3D is not ruled out, only unneeded so far.
+- **What the viewer needs (E2):** the author followed by *reading*: feed, life histories, lineage chart,
+  clickable creatures. The best answer was one individual's story (#38724, 70 kills). Requests were all
+  text/UI: legends, hover, clickable IDs, a deaths-by-cause chart. The first follow view is UI-heavy, not
+  animation-heavy.
+- **Throughput:** native 1.1–1.7M creature updates/s single-threaded (158–3,850 generations/min by world size).
+- **Portability, measured today:** the unchanged core compiled to WebAssembly (`wasm32-wasip1`, run in Node)
+  gives the **same final hash** as native (`76392766799ba133`, 20,000 ticks, 64×32, 200 stored hashes equal)
+  and a **byte-identical** 1,000-tick bodies-on export of seed 7 (21 MB). WebAssembly is ~1.4× slower
+  (50.3 s vs 35.7 s), so ~1.2M updates/s.
+
+Design constraint (Decision C1): the core is a Rust library in the same process as the display.
+
+## Options
+
+| | A. Rust → WebAssembly, browser display (Canvas 2D + HTML) | B. Godot 4 + gdext | C. Bevy |
+|---|---|---|---|
+| Calls the Rust core in-process (C1) | yes, as a wasm module | yes, through bindings | yes, natively |
+| Text-heavy follow UI (E2) | strongest: HTML/CSS, what all viewers so far use | good (Control nodes) | weakest (bevy_ui / egui) |
+| 2D map | Canvas/WebGL, fine at these sizes | strong | strong |
+| 3D later | WebGL / three.js: possible, more work | strong | strong |
+| Determinism after the port (S1) | **measured: identical** | core stays native; binding layer only | core stays native |
+| Speed | ~1.4× slower than native | native | native |
+| Solo part-time cost | lowest: no editor, reuses the viewers, opens anywhere | medium: editor + 2 languages + binding churn | medium-high: frequent breaking releases |
+| Risks | SQLite facts store must run as sqlite-wasm with OPFS storage; wasm32 4 GB memory cap; one thread unless wasm threads | gdext maturity | UI work |
+
+## Recommendation
+
+**A: compile the core to WebAssembly and build the display as a web page**, starting from the E2 viewer
+(map + feed + life history + tree). Reasons: it is the only option with the S1 port check already passed,
+the follow view E2 asks for is mostly UI, and it is the least code for a solo part-time project.
+If a desktop app is wanted later, the same page can be wrapped (e.g. Tauri) without changing the core.
+
+**Revisit if:** the movement test (S4b) shows 3D or rich animation is needed for following (then B), or
+the facts store cannot meet its targets in sqlite-wasm.

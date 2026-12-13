@@ -499,3 +499,11 @@ traits over time. Design gap: tides are invisible (flats never flood). The autho
   that food is eaten only by walk+swim creatures, so the cue (walk+swim share) was right for a wrong reason.
   The visible effect of the moon is indirect; a player cannot see the cause. Candidate for the design: make the
   tide visible (water edge or a flats overlay) before forks are shown to players.
+
+### G1 experience gate (2026-12-13) — *author decision, deviation*
+
+Recorded as **passed** on the author's own unprompted "what happens next" across the Phase B material: E4
+("i wonder how they would evolve"), E3 (wanted to know why in 10 of 10 pairs), E2 (30 questions, many about
+what happened next to a creature or lineage). Deviation from validation_plan.md: no 3 non-friend testers and
+no separate 30-minute session; the author is not a neutral judge of their own game. Revisit with strangers
+when any become available, before Playable 1 is shown to anyone.
