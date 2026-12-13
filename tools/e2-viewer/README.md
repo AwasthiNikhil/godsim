@@ -45,6 +45,10 @@ Keep that file closed while viewers watch.
 - E2 answers "Why?" by hand: the facilitator reads the death cause from the feed or life-history
   panel. Never invent a cause the log does not show.
 - People you know give formative evidence only (validation_plan.md conventions).
+- Solo (author, no testers): watch for about 20 minutes and type every question into **Your questions**
+  the moment it occurs to you. The tick and the selected creature are saved with it (in this browser,
+  per seed). Then **Copy all** and have the answers looked up from the log afterwards. Note at the end
+  whether you followed creatures by watching them move or by reading their life history.
 
 ## Format (JSON lines)
 

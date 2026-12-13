@@ -52,6 +52,7 @@ function load(lines) {
   $("play").disabled = false;
   resetScrub();
   draw();
+  if (!data.clips) showQs();
 }
 
 function current() { return data.clips ? data.clips[+$("clip").value] : null; }
@@ -190,3 +191,17 @@ function drawClip(f) {
     }
   }
 }
+
+// ---- Solo E2: questions asked while watching, kept per log file (seed) ----
+const qKey = () => `e2-questions-${data ? data.header.seed : "none"}`;
+const qList = () => JSON.parse(localStorage.getItem(qKey()) || "[]");
+const qText = () => qList().map((q) => `t${q.tick}${q.n !== null ? " #" + q.n : ""}: ${q.text}`).join("\n");
+const showQs = () => { $("qs").textContent = qText(); };
+$("ask").onclick = () => {
+  const text = $("q").value.trim();
+  if (!text || !data || data.clips) return;
+  localStorage.setItem(qKey(), JSON.stringify([...qList(), { tick: frames()[frame].tick, n: selected, text }]));
+  $("q").value = ""; showQs();
+};
+$("copyq").onclick = () => navigator.clipboard.writeText(`seed ${data.header.seed}\n${qText()}`);
+$("clearq").onclick = () => { if (qList().length) { localStorage.removeItem(qKey()); showQs(); } };
