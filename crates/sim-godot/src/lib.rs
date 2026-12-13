@@ -26,6 +26,7 @@ const FEED_LINES: usize = 3000;
 
 /// One death in the feed: cause (0 starved, 1 exposure, 2 eaten, 3 old age), victim lineage,
 /// killer lineage (`u32::MAX` if none), and the BBCode line.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Death {
     cause: u8,
     root: u32,
@@ -34,7 +35,7 @@ struct Death {
 }
 
 /// What the follow view knows about one creature (E2: life history, traits, kills).
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Life {
     id: Option<EntityId>,
     root: u32,
@@ -120,6 +121,35 @@ impl Sim {
             sim.see(c, None);
         }
         sim
+    }
+
+    fn from_bytes(b: &[u8]) -> Result<Sim, String> {
+        let rest = b
+            .strip_prefix(b"GSPLANET1".as_slice())
+            .ok_or("not a planet save")?;
+        let mut parts = Vec::new();
+        let mut r = rest;
+        for _ in 0..3 {
+            if r.len() < 8 {
+                return Err("truncated save".into());
+            }
+            let n = u64::from_le_bytes(r[..8].try_into().unwrap()) as usize;
+            let body = r.get(8..8 + n).ok_or("truncated save")?;
+            parts.push(body);
+            r = &r[8 + n..];
+        }
+        let world = World::load(parts[0])?;
+        let rec = Recorder::from_bytes(parts[1], &world).map_err(|e| e.to_string())?;
+        let (names, lives, feed): (Vec<(EntityId, u32)>, Vec<Life>, VecDeque<Death>) =
+            postcard::from_bytes(parts[2]).map_err(|e| e.to_string())?;
+        Ok(Sim {
+            world,
+            names: names.into_iter().collect(),
+            lives,
+            feed,
+            rec,
+            v3: Default::default(),
+        })
     }
 
     fn name(&mut self, id: EntityId) -> u32 {
@@ -458,25 +488,54 @@ impl Sim {
 
     /// Write a full-state save (checkpoint). Returns false on an I/O error.
     #[func]
-    fn save_to(&self, path: GString) -> bool {
-        std::fs::write(path.to_string(), self.world.save()).is_ok()
+    fn save_to(&mut self, path: GString) -> bool {
+        std::fs::write(path.to_string(), self.save_bytes().to_vec()).is_ok()
+    }
+
+    /// Everything about this planet: the world, its records (Why? answers) and the stories the view
+    /// keeps (names, lives, deaths feed). `load_bytes` restores it exactly.
+    #[func]
+    fn save_bytes(&mut self) -> PackedByteArray {
+        let records = self.rec.to_bytes().unwrap_or_else(|e| {
+            godot_error!("records: {e}");
+            Vec::new()
+        });
+        let names: Vec<(EntityId, u32)> = self.names.iter().map(|(k, v)| (*k, *v)).collect();
+        let view =
+            postcard::to_stdvec(&(names, &self.lives, &self.feed)).expect("view state serialises");
+        let mut out = b"GSPLANET1".to_vec();
+        for part in [self.world.save(), records, view] {
+            out.extend((part.len() as u64).to_le_bytes());
+            out.extend(part);
+        }
+        PackedByteArray::from(out)
+    }
+
+    #[func]
+    fn load_bytes(bytes: PackedByteArray) -> Option<Gd<Sim>> {
+        match Sim::from_bytes(bytes.as_slice()) {
+            Ok(s) => Some(Gd::from_object(s)),
+            Err(e) => {
+                godot_error!("load planet: {e}");
+                None
+            }
+        }
     }
 
     /// Load a save. The view's records (life stories, feed) restart from the loaded tick.
     /// Returns null (and logs why) if the file is missing or not a readable save.
     #[func]
     fn load_from(path: GString) -> Option<Gd<Sim>> {
-        let world = match std::fs::read(path.to_string())
+        match std::fs::read(path.to_string())
             .map_err(|e| e.to_string())
-            .and_then(|b| World::load(&b))
+            .and_then(|b| Sim::from_bytes(&b))
         {
-            Ok(w) => w,
+            Ok(s) => Some(Gd::from_object(s)),
             Err(e) => {
                 godot_error!("load {path}: {e}");
-                return None;
+                None
             }
-        };
-        Some(Gd::from_object(Sim::wrap(world)))
+        }
     }
 
     #[func]

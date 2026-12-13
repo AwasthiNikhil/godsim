@@ -291,7 +291,7 @@ func _save_path() -> String:
 func _save() -> void:
 	status.text = "   saved tick %d" % sim.tick() if sim.save_to(_save_path()) else "   save failed"
 
-func _load() -> void:  # the world resumes exactly; the view's records (stories, feed, chart) restart here
+func _load() -> void:  # the world, its records and the stories resume exactly; only the chart restarts
 	var loaded := Sim.load_from(_save_path())
 	if loaded == null:
 		status.text = "   no save to load"; return

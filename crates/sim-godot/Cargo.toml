@@ -13,3 +13,5 @@ crate-type = ["cdylib"]
 godot = "0.5"
 sim-core = { path = "../sim-core" }
 sim-records = { path = "../sim-records" }
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", features = ["use-std"] }

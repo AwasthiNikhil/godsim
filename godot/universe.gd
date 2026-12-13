@@ -105,10 +105,11 @@ func _build_space() -> void:
 func _light(d: float) -> float: return 4.0 / (d * d)
 func _warmth(d: float) -> float: return 150.0 * (1.0 / sqrt(d) - 1.0)
 
-func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float) -> int:
+func _add_planet(pname: String, seed: int, d: float, size: int, water: float, tilt: float, moon: float, sim: Sim = null) -> int:
 	var dims: Vector2i = [Vector2i(64, 32), Vector2i(96, 48), Vector2i(128, 64)][size]
 	# Kepler: a year lasts d^1.5 Terra years, and the planet's seasons use that same year.
-	var sim := Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))), -1)
+	if sim == null:
+		sim = Sim.create_planet(seed, dims.x, dims.y, _light(d), _warmth(d), tilt, moon, water, int(round(400.0 * pow(d, 1.5))), -1)
 	var pivot := Node3D.new(); add_child(pivot)
 	var globe := MeshInstance3D.new()
 	var r: float = [2.4, 3.2, 4.0][size]
@@ -143,7 +144,7 @@ func _add_planet(pname: String, seed: int, d: float, size: int, water: float, ti
 	add_child(ring)
 	var p := {"name": pname, "sim": sim, "dist": d, "size": size, "moon": moon, "water": water, "tilt": tilt,
 		"pivot": pivot, "globe": globe, "mat": mat, "moon_node": moon_node, "label": label,
-		"phase": randf() * TAU, "radius": r, "tex_tick": -1}
+		"phase": randf() * TAU, "radius": r, "tex_tick": -1, "ring": ring}
 	planets.append(p)
 	var idx := planets.size() - 1
 	if moon_node:  # a moon is a world too: barren until the player seeds it
@@ -181,6 +182,8 @@ func _build_ui() -> void:
 	speed.select(1); speed.item_selected.connect(func(i): ticks_per_frame = speed.get_item_id(i))
 	hb.add_child(speed)
 	hb.add_child(_button("+ New planet", _open_creator))
+	hb.add_child(_button("Save", _save))
+	hb.add_child(_button("Load", _load))
 	clock_lbl = Label.new(); hb.add_child(clock_lbl)
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(sp)
 	var help := Label.new(); help.modulate = Color(0.6, 0.65, 0.7)
@@ -318,6 +321,48 @@ func _moon_world(i: int, founders: int) -> void:
 		host["sim"].year_ticks(), founders)
 	p["mat"].albedo_color = Color.WHITE
 	_update_texture(p)
+
+# ---------- save / load: every planet and moon with its world, records and stories ----------
+
+const SAVE_PATH := "user://universe.save"
+
+func _save() -> void:
+	var list := []
+	for p in planets:
+		list.append({"name": p["name"], "dist": p["dist"], "size": p["size"], "moon": p["moon"], "water": p["water"],
+			"tilt": p["tilt"], "phase": p.get("phase", 0.0), "moon_of": p.get("moon_of", -1),
+			"sim": p["sim"].save_bytes() if p["sim"] else null})
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		note.text = "Could not write the save."; return
+	f.store_var({"version": 1, "planets": list})
+	f.close()
+	note.text = "Saved %d worlds to %s." % [list.size(), ProjectSettings.globalize_path(SAVE_PATH)]
+
+func _load() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		note.text = "No save yet."; return
+	var data = f.get_var()
+	f.close()
+	if typeof(data) != TYPE_DICTIONARY or data.get("version", 0) != 1:
+		note.text = "The save is not readable."; return
+	if surface: _close_surface()
+	for p in planets:
+		if p.has("pivot"): p["pivot"].queue_free(); p["ring"].queue_free()
+	planets.clear()
+	for k in data["planets"].size():
+		var q: Dictionary = data["planets"][k]
+		if q["moon_of"] >= 0:  # its planet already made the moon entry, at the same index as saved
+			var m: Dictionary = planets[k]
+			if q["sim"] != null:
+				m["sim"] = Sim.load_bytes(q["sim"]); m["mat"].albedo_color = Color.WHITE; _update_texture(m)
+			continue
+		var i := _add_planet(q["name"], 0, q["dist"], q["size"], q["water"], q["tilt"], q["moon"], Sim.load_bytes(q["sim"]))
+		planets[i]["phase"] = q["phase"]
+	_rebuild_list()
+	_select(0 if planets.size() > 0 else -1)
+	note.text = "Loaded %d worlds." % planets.size()
 
 # ---------- species powers ----------
 

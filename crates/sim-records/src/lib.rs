@@ -230,6 +230,22 @@ impl Recorder {
         Ok(r)
     }
 
+    /// The whole record store as bytes (for saving with the world).
+    pub fn to_bytes(&mut self) -> rusqlite::Result<Vec<u8>> {
+        Ok(self.db.serialize(rusqlite::MAIN_DB)?.to_vec())
+    }
+
+    /// A record store from `to_bytes`, continuing from world `w` (the world saved with it).
+    pub fn from_bytes(bytes: &[u8], w: &World) -> rusqlite::Result<Recorder> {
+        let mut db = Connection::open_in_memory()?;
+        db.deserialize_read_exact(rusqlite::MAIN_DB, bytes, bytes.len(), false)?;
+        db.execute_batch(SCHEMA)?; // tables added since the save
+        Ok(Recorder {
+            db,
+            alive: counts(w.creatures()),
+        })
+    }
+
     /// Record one advance: call after `World::advance` with the drained events.
     pub fn record(&mut self, w: &World, events: &[Event]) -> rusqlite::Result<()> {
         let tx = self.db.transaction()?;
@@ -495,7 +511,12 @@ fn pct(n: usize, of: usize) -> u32 {
 }
 
 /// Builds and stores the cause links of one extinction from the deaths before it.
-fn extinction(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -> rusqlite::Result<()> {
+fn extinction(
+    tx: &rusqlite::Transaction,
+    w: &World,
+    tick: u64,
+    lineage: u32,
+) -> rusqlite::Result<()> {
     let mut q = tx.prepare_cached(&format!(
         "SELECT {DEATH_COLS} FROM deaths WHERE lineage = ?1 AND tick >= ?2 ORDER BY tick DESC"
     ))?;
@@ -554,10 +575,19 @@ fn extinction(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) ->
 
 /// Selection: who holds the places this lineage lived in its last stretch, and how it differs.
 /// Cites the deaths that mark those places and the rival's samples. [Provisional] thresholds.
-fn competition(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -> rusqlite::Result<Option<Link>> {
+fn competition(
+    tx: &rusqlite::Transaction,
+    w: &World,
+    tick: u64,
+    lineage: u32,
+) -> rusqlite::Result<Option<Link>> {
     let from = tick.saturating_sub(EXTINCTION_LOOKBACK);
-    let mut q = tx.prepare_cached("SELECT row, cell FROM deaths WHERE lineage = ?1 AND tick >= ?2")?;
-    let rows: Vec<(i64, u32)> = q.query_map(params![lineage, from], |r| Ok((r.get(0)?, r.get(1)?)))?.filter_map(Result::ok).collect();
+    let mut q =
+        tx.prepare_cached("SELECT row, cell FROM deaths WHERE lineage = ?1 AND tick >= ?2")?;
+    let rows: Vec<(i64, u32)> = q
+        .query_map(params![lineage, from], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(Result::ok)
+        .collect();
     if rows.is_empty() {
         return Ok(None);
     }
@@ -582,7 +612,10 @@ fn competition(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -
         }
     }
     let total: u32 = there.values().sum();
-    let Some((&rival, &n)) = there.iter().max_by_key(|(r, n)| (**n, std::cmp::Reverse(**r))) else {
+    let Some((&rival, &n)) = there
+        .iter()
+        .max_by_key(|(r, n)| (**n, std::cmp::Reverse(**r)))
+    else {
         return Ok(None);
     };
     if total < 10 || n * 10 < total * 3 {
@@ -610,13 +643,21 @@ fn competition(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -
         Some((c_then, _)) => format!(
             "lineage {rival} now holds {share}% of the creatures where it lived (it went from {c_then} to {c_now} in that time)"
         ),
-        None => format!("lineage {rival} now holds {share}% of the creatures where it lived ({c_now} in all)"),
+        None => format!(
+            "lineage {rival} now holds {share}% of the creatures where it lived ({c_now} members at tick {s_now})"
+        ),
     };
     let mut cites: Vec<Cite> = rows.iter().take(4).map(|&(r, _)| Cite::Death(r)).collect();
     if then.is_some() {
-        cites.push(Cite::Sample { tick: s_then, lineage: rival });
+        cites.push(Cite::Sample {
+            tick: s_then,
+            lineage: rival,
+        });
     }
-    cites.push(Cite::Sample { tick: s_now, lineage: rival });
+    cites.push(Cite::Sample {
+        tick: s_now,
+        lineage: rival,
+    });
     // The clearest difference from this lineage's last sample.
     let last: Option<(u64, [f64; 5])> = tx
         .query_row(
@@ -636,7 +677,10 @@ fn competition(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -
         }
         if best.0 > 0.25 {
             let i = best.1;
-            text += &format!("; they differ most in {}: {:.2} for lineage {rival}, {:.2} for this one", NAMES[i], rt[i], mine[i]);
+            text += &format!(
+                "; they differ most in {}: {:.2} for lineage {rival}, {:.2} for this one",
+                NAMES[i], rt[i], mine[i]
+            );
             cites.push(Cite::Sample { tick: t, lineage });
         }
     }

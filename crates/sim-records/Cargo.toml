@@ -7,7 +7,7 @@ version.workspace = true
 # and the "Why?" answers built only from them. Kept apart so sim-core stays free of storage dependencies.
 
 [dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint", "serialize"] }
 sim-core = { path = "../sim-core" }
 
 [lints]

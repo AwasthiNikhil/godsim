@@ -438,6 +438,8 @@ name = "sim-godot"
 version = "0.1.0"
 dependencies = [
  "godot",
+ "postcard",
+ "serde",
  "sim-core",
  "sim-records",
 ]
