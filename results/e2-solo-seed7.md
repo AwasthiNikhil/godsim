@@ -45,8 +45,16 @@ Population figures are frame counts; "hunter" means diet ≥ 0.3 (the red ring).
 - **Picked creatures/lineages and asked what happened next:** yes (#1126, #38724; lineages 23, 312, 221, 418, 39).
 - **Asked "why" questions the log can answer:** yes. 30 questions: 22 answered fully or mostly from the log
   and rules, 8 only partly (traits over time, temperature, food, death position); 0 not at all.
-- **Following:** the questions read the feed, life-history panel and lineage chart far more than they track
-  motion (spatial patterns aside). To be confirmed by the author.
+- **Rated interesting (author):** #38724's hunting story (best: one individual's story the viewer could not
+  give), lineage 418 (explained something seen: band loss = population dip = predation), lineage 23 (corrected
+  a wrong guess), 312 as late top predator (surprise). Least interesting: population levelling off (expected).
+- **Following = reading, not watching.** The author never played the replay: jumped between frames, read the
+  feed, life histories and chart, used the map only to locate clusters by colour. So this question set is how a
+  *text reader* follows; motion-only things (chases, migrations, one cluster pushing into another) could not be
+  noticed. A tester who plays the replay may ask different questions. For the follow view this points to
+  **life-history and per-individual stories** (like #38724's) as the thing to build first.
+- **Colour bug misled the session:** questions about 312 at t450 were about lineage 42's dots, and 312/545 were
+  confused. Fixed afterwards in the viewer (12 largest lineages get distinct colours, others grey, with a legend).
 - **What S2 must record** (questions the log could not answer):
   1. **Traits per lineage over time**: size, diet, movement, lifespan, repro energy; when a change appeared
      (3, 11, 12, 15, 21, 24). The most-asked gap.

@@ -491,5 +491,11 @@ is the same seed with and without the moon, shown blind as L and R; the key was 
 
 Full answers and findings: `results/e2-solo-seed7.md`. The author watched a 3,000-tick bodies-on world and
 asked 30 questions; all could be answered at least partly from the log or rules. Most-asked gap: lineage
-traits over time. Design gap: tides are invisible (flats never flood). "Rated an answer interesting" and
-watching vs reading are pending the author's reply. Deviation: one author tester instead of 3–5.
+traits over time. Design gap: tides are invisible (flats never flood). The author rated several answers interesting
+(best: one hunter's 70-kill story) and followed by reading text, never by playing the replay. Deviation: one author tester instead of 3–5.
+
+- **E3 note after E2 (2026-12-13):** the author's E3 reasoning assumed tides flood the shores. They don't: the
+  flats are a fixed band and the moon only adds tidal food there. The guess still pointed the right way because
+  that food is eaten only by walk+swim creatures, so the cue (walk+swim share) was right for a wrong reason.
+  The visible effect of the moon is indirect; a player cannot see the cause. Candidate for the design: make the
+  tide visible (water edge or a flats overlay) before forks are shown to players.

@@ -5,7 +5,10 @@
 const $ = (id) => document.getElementById(id);
 const HAB_COLOURS = ["#123a6b", "#2f6fa8", "#b8a46a", "#3f6b35", "#7c7468"]; // deep, shallow, tidal, low, high
 const HAB_NAMES = ["deep water", "shallow water", "tidal flat", "lowland", "highland"];
-const lineageColour = (root) => `hsl(${(root * 137.508) % 360} 75% 60%)`;
+// World files: the 12 largest lineages get distinct colours, the rest grey (hues by number collided, e.g. 312 and 545).
+const PALETTE = ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#fabed4", "#dcbeff", "#ffffff"];
+let colourOf = null;
+const lineageColour = (root) => colourOf ? (colourOf.get(root) || "#6b7280") : `hsl(${(root * 137.508) % 360} 75% 60%)`;
 
 let data = null;   // { header, frames, events, end } or { header, clips }
 let frame = 0, playing = false, timer = null, selected = null;
@@ -24,7 +27,7 @@ function load(lines) {
       if (l.t === "clip") clips.push({ ...l, frames: [] });
       else if (l.t === "f") clips[clips.length - 1].frames.push(l);
     }
-    data = { header, clips };
+    data = { header, clips }; colourOf = null;
     $("clip").innerHTML = clips.map((c, i) => `<option value="${i}">${c.label}</option>`).join("");
     document.body.className = "clips";
     $("about").textContent = `${clips.length} clips. Each clip covers the same stretch of time and plays at the same speed. Ask: is this "a chase" or "creatures just appearing next to each other"?`;
@@ -44,6 +47,10 @@ function load(lines) {
       else Object.assign(life(e.n), { died: e.tick, age: e.age, cause: e.cause, by: e.by, root: e.root });
     }
     data = { header, frames, events, end, lives, lineages: lineageSeries(frames) };
+    colourOf = new Map(data.lineages.top.map((r, i) => [r, PALETTE[i]]));
+    $("legend").innerHTML = HAB_NAMES.map((n, i) => `<span style="color:${HAB_COLOURS[i]}">■</span> ${n}`).join(" &nbsp;")
+      + "<br>" + data.lineages.top.map((r) => `<span style="color:${lineageColour(r)}">●</span> ${r}`).join(" &nbsp;")
+      + ` &nbsp;<span style="color:#6b7280">●</span> other lineages &nbsp;<span style="color:#ff4a3a">○</span> ring = hunter (diet ≥ 0.3)`;
     document.body.className = "world";
     const s = end ? `births ${end.births}; deaths: starved ${end.starved}, exposure ${end.exposure}, eaten ${end.eaten}, old age ${end.old_age}; generation time ${end.generation_time} ticks.` : "";
     $("about").textContent = `Seed ${header.seed}, ${header.width}×${header.height}, ${header.ticks} ticks, a frame every ${header.every} ticks. ${s}`;
