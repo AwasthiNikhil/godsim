@@ -6,6 +6,7 @@ use sim_core::fixed::Fx;
 use sim_core::record::{DeathCause, Event};
 use sim_core::rng::EntityId;
 use sim_core::{BodyMode, InitialWorldConfig, SimParams, World};
+use sim_records::{Answer, CauseKind, Recorder};
 use std::collections::{HashMap, VecDeque};
 
 struct GodsimExtension;
@@ -31,6 +32,7 @@ struct Death {
 /// What the follow view knows about one creature (E2: life history, traits, kills).
 #[derive(Default)]
 struct Life {
+    id: Option<EntityId>,
     root: u32,
     born: u64,
     parent: Option<u32>,
@@ -48,6 +50,8 @@ pub struct Sim {
     // ponytail: every creature ever is kept (~100 B each, ~30 MB per 3,000 ticks); prune or page out for long runs.
     lives: Vec<Life>,
     feed: VecDeque<Death>,
+    // ponytail: records in memory (~40 MB per 3,000 ticks at 96×48); a file per save once saves carry them.
+    rec: Recorder,
 }
 
 fn traits(c: &Creature) -> String {
@@ -72,12 +76,42 @@ fn traits(c: &Creature) -> String {
     )
 }
 
+fn answer_bbcode(a: &Answer) -> String {
+    let mut s = format!("[b]{}[/b]", a.question);
+    if a.links.is_empty() {
+        s += "\n[color=#8a94a0]Nothing recorded to answer from (its deaths are older than the recent window).[/color]";
+    }
+    for l in &a.links {
+        let colour = match l.kind {
+            CauseKind::Direct => "#ffffff",
+            CauseKind::Condition => "#e8b04a",
+            CauseKind::Selection => "#9fd49f",
+            CauseKind::Chance => "#42d4f4",
+            CauseKind::Player => "#f032e6",
+        };
+        s += &format!("\n[color={colour}]{}[/color]  {}", l.kind.word(), l.text);
+    }
+    s += &format!("\n[color=#8a94a0]Recorded: every line cites {} record(s) in the history.[/color]",
+        a.links.iter().map(|l| l.cites.len()).sum::<usize>());
+    s
+}
+
 impl Sim {
+    fn wrap(world: World) -> Sim {
+        let living: Vec<Creature> = world.creatures().to_vec();
+        let rec = Recorder::open(":memory:", &world).expect("in-memory records");
+        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new(), rec };
+        for c in &living {
+            sim.see(c, None);
+        }
+        sim
+    }
+
     fn name(&mut self, id: EntityId) -> u32 {
         let next = self.names.len() as u32;
         let n = *self.names.entry(id).or_insert(next);
         if n == next {
-            self.lives.push(Life::default()); // `lives` is indexed by name
+            self.lives.push(Life { id: Some(id), ..Life::default() }); // `lives` is indexed by name
         }
         n
     }
@@ -99,6 +133,9 @@ impl Sim {
     fn step(&mut self) {
         self.world.advance(1);
         let events = self.world.drain_events();
+        if let Err(e) = self.rec.record(&self.world, &events) {
+            godot_error!("records: {e}");
+        }
         // Children born this tick, by ID, so births can record their traits.
         let tick = self.world.tick();
         let born: HashMap<EntityId, Creature> = self
@@ -192,18 +229,7 @@ impl Sim {
         if bodies {
             params.bodies = BodyMode::On;
         }
-        let world = World::new(seed as u64, cfg, params);
-        let founders: Vec<Creature> = world.creatures().to_vec();
-        let mut sim = Sim {
-            world,
-            names: HashMap::new(),
-            lives: Vec::new(),
-            feed: VecDeque::new(),
-        };
-        for c in &founders {
-            sim.see(c, None);
-        }
-        Gd::from_object(sim)
+        Gd::from_object(Sim::wrap(World::new(seed as u64, cfg, params)))
     }
 
     /// Write a full-state save (checkpoint). Returns false on an I/O error.
@@ -226,17 +252,7 @@ impl Sim {
                 return None;
             }
         };
-        let living: Vec<Creature> = world.creatures().to_vec();
-        let mut sim = Sim {
-            world,
-            names: HashMap::new(),
-            lives: Vec::new(),
-            feed: VecDeque::new(),
-        };
-        for c in &living {
-            sim.see(c, None);
-        }
-        Some(Gd::from_object(sim))
+        Some(Gd::from_object(Sim::wrap(world)))
     }
 
     #[func]
@@ -311,6 +327,27 @@ impl Sim {
             .take(max as usize)
             .map(|d| GString::from(d.line.as_str()))
             .collect()
+    }
+
+    /// "Why did it die?" in BBCode, from the records only. Empty if alive or not recorded.
+    #[func]
+    fn why_creature(&self, n: i64) -> GString {
+        let id = self.lives.get(n as usize).and_then(|l| l.id);
+        let s = id.and_then(|id| self.rec.why_death(id)).map(|a| answer_bbcode(&a)).unwrap_or_default();
+        GString::from(s.as_str())
+    }
+
+    /// "Why did this lineage die out?" in BBCode. Empty if it has not died out.
+    #[func]
+    fn why_lineage(&self, lineage: i64) -> GString {
+        let s = self.rec.why_extinction(lineage as u32).map(|a| answer_bbcode(&a)).unwrap_or_default();
+        GString::from(s.as_str())
+    }
+
+    /// Extinct lineages, newest first: [tick, lineage, tick, lineage, …].
+    #[func]
+    fn extinctions(&self) -> PackedInt64Array {
+        self.rec.extinctions().into_iter().flat_map(|(t, l)| [t as i64, l as i64]).collect()
     }
 
     /// Parent (if any) followed by children.

@@ -34,6 +34,7 @@ var family := PackedInt32Array()
 var hovered := -1
 var lineage_hl := -1              # highlighted lineage, -1 none
 var chart_hover := ""
+var why_lineage := -1             # extinct lineage whose "Why?" is shown
 
 var zoom := 1.0
 var offset := Vector2.ZERO
@@ -394,6 +395,8 @@ func _on_link(m) -> void:
 	var s := str(m)
 	if s.begins_with("L"):
 		_highlight(int(s.substr(1)))
+	elif s.begins_with("X"):
+		why_lineage = int(s.substr(1)); tabs.current_tab = 1; _lineage_text()
 	else:
 		_select(int(s))
 		tabs.current_tab = 0
@@ -409,7 +412,10 @@ func _life_text(n: int) -> String:
 	var head := "[font_size=20][b]#%d[/b][/font_size]   [color=#%s]●[/color] [url=L%d]lineage %d[/url]" % [n, _lcol(lin).to_html(false), lin, lin]
 	var state := "" if n in index_of else "   [color=#8a94a0](not alive)[/color]"
 	var body := sim.life(n).split("\n", true, 1)
-	return head + state + "\n\n" + (body[1] if body.size() > 1 else "")
+	var t := head + state + "\n\n" + (body[1] if body.size() > 1 else "")
+	var why := sim.why_creature(n)
+	if why != "": t += "\n\n[font_size=18]Why?[/font_size]\n" + why
+	return t
 
 func _toggle_follow() -> void:
 	following = follow_btn.button_pressed and selected >= 0
@@ -430,6 +436,8 @@ func _highlight(r: int) -> void:
 func _lineage_text() -> void:
 	var t := ""
 	if chart_hover != "": t += chart_hover + "\n\n"
+	if why_lineage >= 0:
+		t += sim.why_lineage(why_lineage) + "   [url=X-1](close)[/url]\n\n"
 	if lineage_hl < 0:
 		t += "[color=#8a94a0]No lineage highlighted.[/color]\n\n"
 	else:
@@ -447,6 +455,11 @@ func _lineage_text() -> void:
 	keys.sort_custom(func(a, b): return now.get(a, 0) > now.get(b, 0))
 	for r in keys:
 		t += "[color=#%s]●[/color] [url=L%d]%d[/url]  %d living\n" % [colour_of[r].to_html(false), r, r, now.get(r, 0)]
+	var ex := sim.extinctions()
+	if ex.size() > 0:
+		t += "\n[b]Died out[/b] (%d) — click for why:\n" % (ex.size() / 2)
+		for i in range(0, min(ex.size(), 60), 2):
+			t += "[url=X%d]%d[/url] [color=#8a94a0]t%d[/color]   " % [ex[i + 1], ex[i + 1], ex[i]]
 	lineage_info.text = t
 
 func _chart_layout() -> Dictionary:

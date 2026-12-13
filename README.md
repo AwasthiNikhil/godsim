@@ -36,6 +36,7 @@ Every command is `./target/release/sim-cli <command> [flags]`. Flags are listed 
 |---|---|---|---|
 | `determinism --ticks 20000 [--bodies]` | Runs one world three ways (straight, uneven batches, saved and reloaded halfway); hashes must match | ~40 s | PASS/FAIL in the terminal |
 | `timing` | Throughput at four world sizes | ~1 min | table in the terminal |
+| `records [--ticks 3000]` | S2: runs seed 7 with the records on; prints storage, recording cost, usefulness and sample "Why?" answers | ~15 s | `runs/records/records.sqlite` |
 | `export` | Records a world for the viewer | ~5 s | `runs/export/world.jsonl` |
 | `chase-clips` | Records kills at tick scales 1, 2, 4, 8, shuffled | ~10 s | `runs/chase-clips/` |
 | `silhouettes` | Evolves a world with bodies on (1,000 generations), takes 30 creatures from 3 lineages, shuffled, for the E4 grouping test | ~1 min | `runs/silhouettes/sheet.html` (open in a browser: group, then it scores itself) and `answer-key.txt` |
