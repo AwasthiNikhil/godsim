@@ -47,6 +47,14 @@ Every command is `./target/release/sim-cli <command> [flags]`. Flags are listed 
 Add `--seed N` to most commands to get a different world. Add `--bodies` to `export` to watch a world with E4 bodies. The same seed always gives the same world.
 `runs/` is not committed; delete it whenever you like.
 
+### Godot (display layer, Phase C)
+
+Godot 4.8 in `/Applications`. Build the bridge, import once, then run the S1 port check (prints PASS):
+
+    cargo build --release -p sim-godot
+    /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --import
+    /Applications/Godot.app/Contents/MacOS/Godot --headless --path godot --script s1_check.gd
+
 ### 4. Watch a world
 
     ./target/release/sim-cli export --ticks 1000

@@ -45,3 +45,10 @@ The author chose Godot over the recommended web display. The core stays a native
 Godot in the same process (C1). Consequences to handle: S1 must show the hash is unchanged when the core runs
 inside Godot; the follow view's text UI (feed, life history, legends, clickable IDs) is built from Control
 nodes; the WebAssembly result above remains a fallback for a browser build.
+
+## S1 port check in Godot (2026-12-13): **PASS**
+
+Godot 4.8 (official macOS build), gdext 0.5 (API 4.6). `godot/s1_check.gd` runs seed 1, 64×32, 20,000 ticks
+inside Godot: hash `76392766799ba133`, 1,381 creatures, identical to `sim-cli determinism`. 17.7 s, the same
+speed as native (the core is the same native library). Only the bodies-off world was checked; the bodies-on
+check and a second machine (x86-64) are still open for S1.
