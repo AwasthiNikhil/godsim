@@ -74,6 +74,7 @@ pub fn records(seed: u64, cfg: InitialWorldConfig, params: SimParams, ticks: u64
     let mut reach = 0;
     let mut chance = 0;
     let mut len = 0;
+    let mut rival = 0;
     for (_, l) in &ex {
         let a = rec.why_extinction(*l).unwrap();
         len += a.links.len();
@@ -87,13 +88,17 @@ pub fn records(seed: u64, cfg: InitialWorldConfig, params: SimParams, ticks: u64
         if a.links.iter().any(|x| x.kind == CauseKind::Chance) {
             chance += 1;
         }
+        if a.links.iter().any(|x| x.kind == CauseKind::Selection) {
+            rival += 1;
+        }
     }
     let n = ex.len().max(1);
     println!(
-        "extinctions: {}; chain reaches a condition or player action within 4 links: {}%; mentions chance: {}%; mean links: {:.1}",
+        "extinctions: {}; chain reaches a condition or player action within 4 links: {}%; mentions chance: {}%; names a rival lineage: {}%; mean links: {:.1}",
         ex.len(),
         100 * reach / n,
         100 * chance / n,
+        100 * rival / n,
         len as f64 / n as f64
     );
 

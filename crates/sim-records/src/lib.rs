@@ -29,8 +29,18 @@ fn f(v: Fx) -> f64 {
     v.raw() as f64 / 65536.0
 }
 
-fn id_blob(id: EntityId) -> Vec<u8> {
-    id.to_bits().to_le_bytes().to_vec()
+/// Creature key: the low 64 bits of its ID (IDs are hashes, so collisions are negligible).
+fn id_key(id: EntityId) -> i64 {
+    id.to_bits() as u64 as i64
+}
+
+/// Stored measurements are thousandths as integers: 2–3 bytes on disk instead of 8 for a float.
+fn milli(v: Fx) -> i64 {
+    (v.raw() as i128 * 1000 / 65536) as i64
+}
+
+fn get_milli(r: &rusqlite::Row, i: usize) -> rusqlite::Result<f64> {
+    Ok(r.get::<_, i64>(i)? as f64 / 1000.0)
 }
 
 /// The five cause kinds of design §7.
@@ -124,10 +134,10 @@ pub struct Recorder {
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS deaths (
-  row INTEGER PRIMARY KEY, tick INTEGER, creature BLOB, lineage INTEGER, age INTEGER, cause TEXT,
-  killer BLOB, killer_lineage INTEGER, killer_size REAL, attack_chance REAL,
-  cell INTEGER, habitat INTEGER, food_here REAL, food_mean REAL, crowd INTEGER,
-  temperature REAL, temp_opt REAL, temp_tol REAL, upkeep REAL, size REAL, defence REAL, lifespan INTEGER,
+  row INTEGER PRIMARY KEY, tick INTEGER, creature INTEGER, lineage INTEGER, age INTEGER, cause TEXT,
+  killer INTEGER, killer_lineage INTEGER, killer_size INTEGER, attack_chance INTEGER,
+  cell INTEGER, habitat INTEGER, food_here INTEGER, food_mean INTEGER, crowd INTEGER,
+  temperature INTEGER, temp_opt INTEGER, temp_tol INTEGER, upkeep INTEGER, size INTEGER, defence INTEGER, lifespan INTEGER,
   kept INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS deaths_creature ON deaths(creature);
 CREATE INDEX IF NOT EXISTS deaths_lineage ON deaths(lineage, tick);
@@ -173,18 +183,18 @@ fn death_row(r: &rusqlite::Row) -> rusqlite::Result<DeathRow> {
         age: r.get(2)?,
         cause: r.get(3)?,
         killer_lineage: r.get(4)?,
-        killer_size: r.get(5)?,
-        attack_chance: r.get(6)?,
+        killer_size: get_milli(r, 5)?,
+        attack_chance: get_milli(r, 6)?,
         habitat: r.get(7)?,
-        food_here: r.get(8)?,
-        food_mean: r.get(9)?,
+        food_here: get_milli(r, 8)?,
+        food_mean: get_milli(r, 9)?,
         crowd: r.get(10)?,
-        temperature: r.get(11)?,
-        temp_opt: r.get(12)?,
-        temp_tol: r.get(13)?,
-        upkeep: r.get(14)?,
-        size: r.get(15)?,
-        defence: r.get(16)?,
+        temperature: get_milli(r, 11)?,
+        temp_opt: get_milli(r, 12)?,
+        temp_tol: get_milli(r, 13)?,
+        upkeep: get_milli(r, 14)?,
+        size: get_milli(r, 15)?,
+        defence: get_milli(r, 16)?,
         lifespan: r.get(17)?,
     })
 }
@@ -241,30 +251,30 @@ impl Recorder {
                         ctx,
                     } => {
                         let killer = match cause {
-                            DeathCause::Eaten { by } => Some(id_blob(*by)),
+                            DeathCause::Eaten { by } => Some(id_key(*by)),
                             _ => None,
                         };
                         ins.execute(params![
                             tick,
-                            id_blob(*id),
+                            id_key(*id),
                             root,
                             age,
                             cause_word(*cause),
                             killer,
                             ctx.killer_root,
-                            f(ctx.killer_size),
-                            f(ctx.attack_chance),
+                            milli(ctx.killer_size),
+                            milli(ctx.attack_chance),
                             ctx.cell,
                             ctx.habitat.map(|h| h as u8),
-                            f(ctx.food_here),
-                            f(ctx.food_mean),
+                            milli(ctx.food_here),
+                            milli(ctx.food_mean),
                             ctx.crowd,
-                            f(ctx.temperature),
-                            f(ctx.temp_opt),
-                            f(ctx.temp_tol),
-                            f(ctx.upkeep),
-                            f(ctx.size),
-                            f(ctx.defence),
+                            milli(ctx.temperature),
+                            milli(ctx.temp_opt),
+                            milli(ctx.temp_tol),
+                            milli(ctx.upkeep),
+                            milli(ctx.size),
+                            milli(ctx.defence),
                             ctx.lifespan,
                         ])?;
                     }
@@ -295,7 +305,7 @@ impl Recorder {
             .collect();
         gone.sort();
         for lineage in gone {
-            extinction(&tx, tick, lineage)?;
+            extinction(&tx, w, tick, lineage)?;
         }
         self.alive = now;
         if tick.is_multiple_of(WINDOW / 4) {
@@ -315,7 +325,7 @@ impl Recorder {
             .db
             .query_row(
                 &format!("SELECT {DEATH_COLS} FROM deaths WHERE creature = ?1"),
-                params![id_blob(id)],
+                params![id_key(id)],
                 death_row,
             )
             .ok()?;
@@ -396,7 +406,7 @@ impl Recorder {
         self.db
             .query_row(
                 "SELECT cause FROM deaths WHERE creature = ?1",
-                params![id_blob(id)],
+                params![id_key(id)],
                 |r| r.get(0),
             )
             .ok()
@@ -485,7 +495,7 @@ fn pct(n: usize, of: usize) -> u32 {
 }
 
 /// Builds and stores the cause links of one extinction from the deaths before it.
-fn extinction(tx: &rusqlite::Transaction, tick: u64, lineage: u32) -> rusqlite::Result<()> {
+fn extinction(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -> rusqlite::Result<()> {
     let mut q = tx.prepare_cached(&format!(
         "SELECT {DEATH_COLS} FROM deaths WHERE lineage = ?1 AND tick >= ?2 ORDER BY tick DESC"
     ))?;
@@ -502,6 +512,9 @@ fn extinction(tx: &rusqlite::Transaction, tick: u64, lineage: u32) -> rusqlite::
     )?;
     let fact = tx.last_insert_rowid();
     let mut links = extinction_links(&deaths, tick);
+    if let Some(l) = competition(tx, w, tick, lineage)? {
+        links.push(l);
+    }
     // A lineage the player brought in: its arrival is a root cause, whenever it was.
     // ponytail: cites the first action of that tick; give actions a lineage column if ticks get busy.
     if let Ok((t, row)) = tx.query_row(
@@ -537,6 +550,97 @@ fn extinction(tx: &rusqlite::Transaction, tick: u64, lineage: u32) -> rusqlite::
         ins.execute(params![fact, pos, l.kind.word(), l.text, cites.join(",")])?;
     }
     Ok(())
+}
+
+/// Selection: who holds the places this lineage lived in its last stretch, and how it differs.
+/// Cites the deaths that mark those places and the rival's samples. [Provisional] thresholds.
+fn competition(tx: &rusqlite::Transaction, w: &World, tick: u64, lineage: u32) -> rusqlite::Result<Option<Link>> {
+    let from = tick.saturating_sub(EXTINCTION_LOOKBACK);
+    let mut q = tx.prepare_cached("SELECT row, cell FROM deaths WHERE lineage = ?1 AND tick >= ?2")?;
+    let rows: Vec<(i64, u32)> = q.query_map(params![lineage, from], |r| Ok((r.get(0)?, r.get(1)?)))?.filter_map(Result::ok).collect();
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    // Its places: the cells it died in, and their neighbours.
+    let gw = w.grid().width() as i64;
+    let gh = w.grid().height() as i64;
+    let mut places = std::collections::HashSet::new();
+    for &(_, c) in &rows {
+        let (x, y) = (c as i64 % gw, c as i64 / gw);
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if (0..gh).contains(&(y + dy)) {
+                    places.insert(((y + dy) * gw + (x + dx).rem_euclid(gw)) as u32);
+                }
+            }
+        }
+    }
+    let mut there: HashMap<u32, u32> = HashMap::new();
+    for c in w.creatures() {
+        if places.contains(&w.grid().cell_at(c.pos).0) {
+            *there.entry(c.root).or_insert(0) += 1;
+        }
+    }
+    let total: u32 = there.values().sum();
+    let Some((&rival, &n)) = there.iter().max_by_key(|(r, n)| (**n, std::cmp::Reverse(**r))) else {
+        return Ok(None);
+    };
+    if total < 10 || n * 10 < total * 3 {
+        return Ok(None); // nobody clearly took over
+    }
+    let s_now = tick / SAMPLE_EVERY * SAMPLE_EVERY;
+    let s_then = from / SAMPLE_EVERY * SAMPLE_EVERY;
+    let traits = |t: u64, l: u32| -> Option<(u32, [f64; 5])> {
+        tx.query_row(
+            "SELECT count, size, diet, land, water, defence FROM lineage_samples WHERE tick = ?1 AND lineage = ?2",
+            params![t, l],
+            |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?])),
+        )
+        .ok()
+    };
+    let Some((c_now, rt)) = traits(s_now, rival) else {
+        return Ok(None);
+    };
+    if c_now < 5 {
+        return Ok(None); // too few to call a rival
+    }
+    let then = traits(s_then, rival); // none: not sampled at the start of the stretch
+    let share = pct(n as usize, total as usize);
+    let mut text = match &then {
+        Some((c_then, _)) => format!(
+            "lineage {rival} now holds {share}% of the creatures where it lived (it went from {c_then} to {c_now} in that time)"
+        ),
+        None => format!("lineage {rival} now holds {share}% of the creatures where it lived ({c_now} in all)"),
+    };
+    let mut cites: Vec<Cite> = rows.iter().take(4).map(|&(r, _)| Cite::Death(r)).collect();
+    if then.is_some() {
+        cites.push(Cite::Sample { tick: s_then, lineage: rival });
+    }
+    cites.push(Cite::Sample { tick: s_now, lineage: rival });
+    // The clearest difference from this lineage's last sample.
+    let last: Option<(u64, [f64; 5])> = tx
+        .query_row(
+            "SELECT tick, size, diet, land, water, defence FROM lineage_samples WHERE lineage = ?1 ORDER BY tick DESC LIMIT 1",
+            params![lineage],
+            |r| Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?])),
+        )
+        .ok();
+    if let Some((t, mine)) = last {
+        const NAMES: [&str; 5] = ["size", "diet", "walking speed", "swimming speed", "armour"];
+        let mut best = (0.0, 0);
+        for i in 0..5 {
+            let d = (rt[i] - mine[i]).abs() / (rt[i].abs().max(mine[i].abs()).max(0.1));
+            if d > best.0 {
+                best = (d, i);
+            }
+        }
+        if best.0 > 0.25 {
+            let i = best.1;
+            text += &format!("; they differ most in {}: {:.2} for lineage {rival}, {:.2} for this one", NAMES[i], rt[i], mine[i]);
+            cites.push(Cite::Sample { tick: t, lineage });
+        }
+    }
+    Ok(Some(Link::new(CauseKind::Selection, text, cites)))
 }
 
 fn extinction_links(deaths: &[DeathRow], tick: u64) -> Vec<Link> {
