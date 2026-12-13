@@ -5,7 +5,9 @@
 
 use crate::fixed::{Fx, Sat};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct CellId(pub u32);
 
 /// Position in cell units; `x` wraps, `y` is clamped to the polar edges.

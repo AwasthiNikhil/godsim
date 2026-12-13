@@ -39,7 +39,9 @@ pub enum Kind {
 }
 
 /// Lineage-derived entity ID: kind tag (8 bits) + 120-bit hash.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct EntityId(u128);
 
 impl EntityId {
@@ -48,6 +50,13 @@ impl EntityId {
         let hi = mix(lo ^ 0xA5A5_A5A5_A5A5_A5A5);
         let body = ((hi as u128) << 64 | lo as u128) & ((1u128 << 120) - 1);
         EntityId((kind as u128) << 120 | body)
+    }
+    /// Raw bits, for storing an ID outside the core (records); `from_bits` reverses it.
+    pub fn to_bits(self) -> u128 {
+        self.0
+    }
+    pub fn from_bits(bits: u128) -> EntityId {
+        EntityId(bits)
     }
     pub fn cell(index: u32) -> EntityId {
         // Cells use their index directly; no hashing needed.

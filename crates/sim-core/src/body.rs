@@ -9,7 +9,9 @@
 use crate::fixed::{Fx, Sat};
 use crate::rng::{EntityId, Purpose, below, chance, draw, unit};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Function {
     Core,
     Segment,

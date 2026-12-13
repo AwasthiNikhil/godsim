@@ -1,0 +1,14 @@
+[package]
+name = "sim-records"
+edition.workspace = true
+version.workspace = true
+
+# S2 records (design §7, plan item 43): SQLite facts store, recent-window death record, lineage samples,
+# and the "Why?" answers built only from them. Kept apart so sim-core stays free of storage dependencies.
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+sim-core = { path = "../sim-core" }
+
+[lints]
+workspace = true

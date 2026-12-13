@@ -57,7 +57,11 @@ fn traits(c: &Creature) -> String {
         "size {:.1}, diet {:.2}{}\nwalks {:.2}, swims {:.2}, armour {:.2}\nlikes temperature {:.2}±{:.2}\nlifespan {}, child energy {:.1}",
         f(a.size),
         f(g.diet),
-        if g.diet >= sim_core::abilities::HUNTER_DIET { " (hunter)" } else { "" },
+        if g.diet >= sim_core::abilities::HUNTER_DIET {
+            " (hunter)"
+        } else {
+            ""
+        },
         f(a.land_speed),
         f(a.water_speed),
         f(a.defence),
@@ -106,7 +110,13 @@ impl Sim {
             .collect();
         for e in events {
             match e {
-                Event::Birth { tick, id, parent, root, .. } => {
+                Event::Birth {
+                    tick,
+                    id,
+                    parent,
+                    root,
+                    ..
+                } => {
                     let p = self.name(parent);
                     let n = self.name(id);
                     match born.get(&id) {
@@ -119,7 +129,14 @@ impl Sim {
                     }
                     self.lives[p as usize].children.push(n);
                 }
-                Event::Death { tick, id, root, age, cause } => {
+                Event::Death {
+                    tick,
+                    id,
+                    root,
+                    age,
+                    cause,
+                    ..
+                } => {
                     let n = self.name(id);
                     let mut killer_root = u32::MAX;
                     let what = match cause {
@@ -134,7 +151,10 @@ impl Sim {
                         DeathCause::Exposure => "died of exposure".into(),
                         DeathCause::OldAge => "died of old age".into(),
                     };
-                    let line = format!("t{tick} {} (lineage {root}) {what} at age {age}", Self::link(n));
+                    let line = format!(
+                        "t{tick} {} (lineage {root}) {what} at age {age}",
+                        Self::link(n)
+                    );
                     self.lives[n as usize].death = Some(format!("died t{tick}, age {age}: {what}"));
                     let code = match cause {
                         DeathCause::Starved => 0,
@@ -142,7 +162,12 @@ impl Sim {
                         DeathCause::Eaten { .. } => 2,
                         DeathCause::OldAge => 3,
                     };
-                    self.feed.push_front(Death { cause: code, root, killer_root, line });
+                    self.feed.push_front(Death {
+                        cause: code,
+                        root,
+                        killer_root,
+                        line,
+                    });
                     self.feed.truncate(FEED_LINES);
                 }
                 Event::ActionApplied { .. } => {}
@@ -169,7 +194,12 @@ impl Sim {
         }
         let world = World::new(seed as u64, cfg, params);
         let founders: Vec<Creature> = world.creatures().to_vec();
-        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new() };
+        let mut sim = Sim {
+            world,
+            names: HashMap::new(),
+            lives: Vec::new(),
+            feed: VecDeque::new(),
+        };
         for c in &founders {
             sim.see(c, None);
         }
@@ -186,7 +216,10 @@ impl Sim {
     /// Returns null (and logs why) if the file is missing or not a readable save.
     #[func]
     fn load_from(path: GString) -> Option<Gd<Sim>> {
-        let world = match std::fs::read(path.to_string()).map_err(|e| e.to_string()).and_then(|b| World::load(&b)) {
+        let world = match std::fs::read(path.to_string())
+            .map_err(|e| e.to_string())
+            .and_then(|b| World::load(&b))
+        {
             Ok(w) => w,
             Err(e) => {
                 godot_error!("load {path}: {e}");
@@ -194,7 +227,12 @@ impl Sim {
             }
         };
         let living: Vec<Creature> = world.creatures().to_vec();
-        let mut sim = Sim { world, names: HashMap::new(), lives: Vec::new(), feed: VecDeque::new() };
+        let mut sim = Sim {
+            world,
+            names: HashMap::new(),
+            lives: Vec::new(),
+            feed: VecDeque::new(),
+        };
         for c in &living {
             sim.see(c, None);
         }
@@ -216,7 +254,10 @@ impl Sim {
     /// First 8 bytes of the state hash as hex, the same string `sim-cli determinism` prints.
     #[func]
     fn hash_hex(&self) -> GString {
-        let s: String = self.world.state_hash()[..8].iter().map(|b| format!("{b:02x}")).collect();
+        let s: String = self.world.state_hash()[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         GString::from(s.as_str())
     }
 
@@ -275,8 +316,14 @@ impl Sim {
     /// Parent (if any) followed by children.
     #[func]
     fn family(&self, n: i64) -> PackedInt32Array {
-        let Some(l) = self.lives.get(n as usize) else { return PackedInt32Array::new() };
-        l.parent.iter().chain(&l.children).map(|&c| c as i32).collect()
+        let Some(l) = self.lives.get(n as usize) else {
+            return PackedInt32Array::new();
+        };
+        l.parent
+            .iter()
+            .chain(&l.children)
+            .map(|&c| c as i32)
+            .collect()
     }
 
     /// Lineage of any creature ever seen, or -1.
@@ -288,8 +335,12 @@ impl Sim {
     /// For following: `n` if alive, else its oldest living descendant (breadth-first), else -1.
     #[func]
     fn living_descendant(&self, n: i64) -> i64 {
-        let alive: std::collections::HashSet<u32> =
-            self.world.creatures().iter().filter_map(|c| self.names.get(&c.id).copied()).collect();
+        let alive: std::collections::HashSet<u32> = self
+            .world
+            .creatures()
+            .iter()
+            .filter_map(|c| self.names.get(&c.id).copied())
+            .collect();
         let mut queue = VecDeque::from([n as u32]);
         while let Some(c) = queue.pop_front() {
             if alive.contains(&c) {

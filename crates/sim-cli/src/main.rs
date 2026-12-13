@@ -2,6 +2,7 @@
 //!
 //!   sim-cli determinism [--bodies] [--ticks N] [--seed S] [--width W --height H]
 //!   sim-cli timing      [--ticks N] [--warmup N] [--repeats R] [--seed S]
+//!   sim-cli records     [--ticks 3000] [--seed 7] [--no-bodies] [--width W --height H]   (S2 records, runs/records/)
 //!   sim-cli export      [--ticks N] [--every K] [--seed S] [--bodies] [--width W --height H] [--out FILE]
 //!   sim-cli batch       [--first-seed 1] [--seeds 10] [--generations 2000] [--configs base,tides-off,bodies,bodies-tides-off] [--width W --height H] [--out DIR]
 //!   sim-cli body-selection [--seeds 10] [--generations 500] [--width W --height H]
@@ -14,6 +15,7 @@
 mod batch;
 mod export;
 mod fork;
+mod records;
 mod selection;
 mod svg;
 
@@ -61,7 +63,11 @@ fn determinism(args: &[String]) {
     let seed = flag(args, "--seed", 1);
     let cfg = config(args, 128, 64);
     let params = SimParams {
-        bodies: if args.iter().any(|a| a == "--bodies") { BodyMode::On } else { BodyMode::Off },
+        bodies: if args.iter().any(|a| a == "--bodies") {
+            BodyMode::On
+        } else {
+            BodyMode::Off
+        },
         ..SimParams::default()
     };
 
@@ -185,6 +191,20 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("determinism") => determinism(&args),
         Some("timing") => timing(&args),
+        Some("records") => records::records(
+            flag(&args, "--seed", 7),
+            config(&args, 96, 48),
+            SimParams {
+                bodies: if args.iter().any(|a| a == "--no-bodies") {
+                    BodyMode::Off
+                } else {
+                    BodyMode::On
+                },
+                ..SimParams::default()
+            },
+            flag(&args, "--ticks", 3_000),
+            "runs/records/records.sqlite",
+        ),
         Some("export") => export::export(
             flag(&args, "--seed", 1),
             config(&args, 96, 48),

@@ -5,6 +5,7 @@ version.workspace = true
 
 [dependencies]
 sim-core = { path = "../sim-core", features = ["ground-truth"] }
+sim-records = { path = "../sim-records" }
 
 [lints]
 workspace = true

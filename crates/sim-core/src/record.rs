@@ -5,6 +5,7 @@
 //! consumers can read the same drained batch, and the world stays `Send`.
 
 use crate::environment::Habitat;
+use crate::fixed::Fx;
 use crate::rng::EntityId;
 use std::collections::BTreeMap;
 
@@ -17,6 +18,31 @@ pub enum DeathCause {
         by: EntityId,
     },
     OldAge,
+}
+
+/// Conditions at a death, read from state at the end of the tick (S2 cause links). Reading only:
+/// building this never draws a random number or changes state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeathContext {
+    pub cell: u32,
+    pub habitat: Option<Habitat>,
+    /// Food this creature could eat left in its cell (soft, plus tough / tidal if its body can eat them).
+    pub food_here: Fx,
+    /// World mean of soft plants per cell this tick, for comparison.
+    pub food_mean: Fx,
+    /// Creatures in the same cell (itself included).
+    pub crowd: u32,
+    pub temperature: Fx,
+    pub temp_opt: Fx,
+    pub temp_tol: Fx,
+    pub upkeep: Fx,
+    pub size: Fx,
+    pub defence: Fx,
+    pub lifespan: u32,
+    /// Eaten only: the attack's success chance, and the hunter's lineage and size.
+    pub attack_chance: Fx,
+    pub killer_root: u32,
+    pub killer_size: Fx,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -36,6 +62,7 @@ pub enum Event {
         root: u32,
         age: u32,
         cause: DeathCause,
+        ctx: DeathContext,
     },
     ActionApplied {
         tick: u64,

@@ -11,7 +11,7 @@ use crate::genome::Genome;
 use crate::hash;
 use crate::input::{Action, ActionKind, Actor, InputLog};
 use crate::lineage::Stats;
-use crate::record::{DeathCause, Event};
+use crate::record::{DeathCause, DeathContext, Event};
 use crate::rng::{EntityId, Purpose, chance, draw, unit};
 use crate::spatial::{Grid, Pos};
 
@@ -146,7 +146,9 @@ impl World {
     }
 
     pub fn load(bytes: &[u8]) -> Result<World, String> {
-        let rest = bytes.strip_prefix(SAVE_MAGIC.as_slice()).ok_or("not a godsim save")?;
+        let rest = bytes
+            .strip_prefix(SAVE_MAGIC.as_slice())
+            .ok_or("not a godsim save")?;
         let (ver, rest) = rest.split_at_checked(4).ok_or("truncated save")?;
         let ver = u32::from_le_bytes(ver.try_into().expect("4 bytes"));
         if ver != SAVE_FORMAT {
@@ -236,7 +238,8 @@ impl World {
 
         // 6. Interactions: attacks resolve in attacker ID order (= index order).
         let n = self.creatures.len();
-        let mut eaten_by: Vec<Option<EntityId>> = vec![None; n];
+        // (hunter, attack chance, hunter lineage, hunter size): read again by the death record.
+        let mut eaten_by: Vec<Option<(EntityId, Fx, u32, Fx)>> = vec![None; n];
         for i in 0..n {
             let Intent::Chase(j) = intents[i] else {
                 continue;
@@ -270,7 +273,7 @@ impl World {
             let kept = sat.mul(food, self.params.predation_efficiency);
             let gain = sat.mul(kept, pred.genome.diet);
             let pred_id = pred.id;
-            eaten_by[j] = Some(pred_id);
+            eaten_by[j] = Some((pred_id, p, pred.root, pred.abilities.size));
             self.creatures[i].energy = sat.add(self.creatures[i].energy, gain);
         }
 
@@ -378,8 +381,18 @@ impl World {
 
         // 9. Deaths and nutrient return.
         let mut alive = vec![true; n];
+        // For death records only (no draws, no writes): crowding per cell and mean soft food.
+        let mut crowd = vec![0u32; self.env.plant.len()];
+        for c in &self.creatures {
+            crowd[grid.cell_at(c.pos).0 as usize] += 1;
+        }
+        // Raw integer maths, not `sat`: a recorder must not be able to bump the saturation counter.
+        let food_mean = Fx::from_raw(
+            (self.env.plant.iter().map(|f| f.raw() as i128).sum::<i128>()
+                / self.env.plant.len().max(1) as i128) as i64,
+        );
         for (i, c) in self.creatures.iter().enumerate() {
-            let cause = if let Some(by) = eaten_by[i] {
+            let cause = if let Some((by, ..)) = eaten_by[i] {
                 DeathCause::Eaten { by }
             } else if c.energy <= Fx::ZERO {
                 if exposed[i] {
@@ -404,12 +417,44 @@ impl World {
             let left = sat.add(c.energy.max(Fx::ZERO), body);
             let back = sat.mul(left, self.params.nutrient_return);
             self.env.nutrients[cell] = sat.add(self.env.nutrients[cell], back);
+            let edible = |v: &Vec<Fx>, can: bool| {
+                if can {
+                    v.get(cell).copied().unwrap_or(Fx::ZERO)
+                } else {
+                    Fx::ZERO
+                }
+            };
+            let food_here = Fx::from_raw(
+                self.env.plant[cell].raw()
+                    + edible(&self.env.tough, c.abilities.tough_bite > Fx::ZERO).raw()
+                    + edible(&self.env.tidal, c.abilities.tidal_bite > Fx::ZERO).raw(),
+            );
+            let (attack_chance, killer_root, killer_size) =
+                eaten_by[i].map_or((Fx::ZERO, 0, Fx::ZERO), |(_, p, r, z)| (p, r, z));
+            let ctx = DeathContext {
+                cell: cell as u32,
+                habitat: Some(self.env.habitat[cell]),
+                food_here,
+                food_mean,
+                crowd: crowd[cell],
+                temperature: self.env.temperature[cell],
+                temp_opt: c.genome.temp_opt,
+                temp_tol: c.genome.temp_tol,
+                upkeep: c.abilities.upkeep,
+                size: c.abilities.size,
+                defence: c.abilities.defence,
+                lifespan: c.genome.lifespan_ticks,
+                attack_chance,
+                killer_root,
+                killer_size,
+            };
             self.events.push(Event::Death {
                 tick: t,
                 id: c.id,
                 root: c.root,
                 age: c.age,
                 cause,
+                ctx,
             });
         }
 

@@ -7,7 +7,19 @@
 
 /// Fixed-point number: `i64` with 16 fractional bits.
 /// ponytail: one format for every quantity; per-quantity formats are [Provisional], split if S0-lite needs it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Fx(i64);
 
 impl Fx {

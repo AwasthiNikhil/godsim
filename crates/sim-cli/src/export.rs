@@ -99,6 +99,7 @@ fn event_line(e: &Event, names: &mut Names) -> Option<String> {
             root,
             age,
             cause,
+            ..
         } => {
             let by = match cause {
                 DeathCause::Eaten { by } => names.get(by).to_string(),

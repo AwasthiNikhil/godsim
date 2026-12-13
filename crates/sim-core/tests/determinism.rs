@@ -160,7 +160,10 @@ fn bodies_are_deterministic_and_change_history() {
 #[test]
 fn save_and_reload_cannot_matter() {
     for bodies in [BodyMode::Off, BodyMode::On] {
-        let params = SimParams { bodies, ..SimParams::default() };
+        let params = SimParams {
+            bodies,
+            ..SimParams::default()
+        };
         let mut straight = World::new(9, small(), params.clone());
         straight.advance(600);
         let mut saved = World::new(9, small(), params.clone());
